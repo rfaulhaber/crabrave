@@ -119,7 +119,10 @@ pub(crate) fn parse_response_bytes_with_status<T: DeserializeOwned>(
         return serde_json::from_value(serde_json::Value::Null).map_err(CrabError::Serialization);
     }
 
-    let envelope: ApiResponse<serde_json::Value> = match serde_json::from_slice(bytes) {
+    // `Option` lets an envelope omit `response` entirely, as an error body may.
+    // `#[serde(default)]` on the field would do the same but add a `T: Default`
+    // bound to the public `ApiResponse<T>`.
+    let envelope: ApiResponse<Option<serde_json::Value>> = match serde_json::from_slice(bytes) {
         Ok(envelope) => envelope,
         Err(parse_err) => {
             return if is_success(http_status) {
@@ -154,13 +157,15 @@ pub(crate) fn parse_response_bytes_with_status<T: DeserializeOwned>(
         });
     }
 
+    let response = envelope.response.unwrap_or_default();
+
     // Deserializing from a borrowed `&Value` (rather than `from_value` on a
     // clone) spares the success path a deep copy of the whole response tree,
     // while keeping the value available for the per-post diagnosis below.
-    T::deserialize(&envelope.response).map_err(|original_err| {
+    T::deserialize(&response).map_err(|original_err| {
         // If the response has a "posts" array, try each post individually
         // to produce a more useful error pointing at the specific failing post.
-        if let Some(posts) = envelope.response.get("posts").and_then(|p| p.as_array()) {
+        if let Some(posts) = response.get("posts").and_then(|p| p.as_array()) {
             for (i, post) in posts.iter().enumerate() {
                 let post_id = post.get("id_string").and_then(|v| v.as_str());
                 if let Err(e) = crate::handlers::blog::Post::deserialize(post) {
