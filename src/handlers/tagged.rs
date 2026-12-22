@@ -80,29 +80,6 @@ impl Tagged {
         TaggedBuilder::new(self.client, self.tag).before(timestamp)
     }
 
-    /// Sets the post format filter
-    ///
-    /// # Arguments
-    ///
-    /// * `filter` - Post format ("text", "raw")
-    ///
-    /// # Example
-    ///
-    /// ```no_run
-    /// # use crabrave::Crabrave;
-    /// # async fn example() -> Result<(), crabrave::CrabError> {
-    /// # let crab = Crabrave::builder().consumer_key("key").build()?;
-    /// let posts = crab.tagged("rust")
-    ///     .filter("text")
-    ///     .send()
-    ///     .await?;
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub fn filter(self, filter: impl Into<String>) -> TaggedBuilder {
-        TaggedBuilder::new(self.client, self.tag).filter(filter)
-    }
-
     /// Sends the request with default parameters
     ///
     /// This is a convenience method that creates a builder and immediately sends it.
@@ -136,10 +113,6 @@ struct TaggedQuery {
     #[serde(skip_serializing_if = "Option::is_none")]
     before: Option<i64>,
 
-    /// Post format filter ("text", "raw")
-    #[serde(skip_serializing_if = "Option::is_none")]
-    filter: Option<String>,
-
     /// Return posts in NPF format
     #[serde(skip_serializing_if = "Option::is_none")]
     npf: Option<bool>,
@@ -164,7 +137,6 @@ impl TaggedBuilder {
                 tag,
                 limit: None,
                 before: None,
-                filter: None,
                 npf: None,
             },
         }
@@ -179,12 +151,6 @@ impl TaggedBuilder {
     /// Returns posts before this timestamp (Unix time)
     pub fn before(mut self, timestamp: i64) -> Self {
         self.query.before = Some(timestamp);
-        self
-    }
-
-    /// Sets the post format filter ("text", "raw")
-    pub fn filter(mut self, filter: impl Into<String>) -> Self {
-        self.query.filter = Some(filter.into());
         self
     }
 
@@ -228,13 +194,11 @@ mod tests {
             .unwrap();
         let builder = TaggedBuilder::new(client, "photography".to_string())
             .limit(10)
-            .before(1234567890)
-            .filter("text");
+            .before(1234567890);
 
         assert_eq!(builder.query.tag, "photography");
         assert_eq!(builder.query.limit, Some(10));
         assert_eq!(builder.query.before, Some(1234567890));
-        assert_eq!(builder.query.filter, Some("text".to_string()));
     }
 
     #[test]
@@ -250,7 +214,6 @@ mod tests {
         assert_eq!(builder.query.tag, "art");
         assert!(builder.query.limit.is_none());
         assert!(builder.query.before.is_none());
-        assert!(builder.query.filter.is_none());
     }
 
     #[test]

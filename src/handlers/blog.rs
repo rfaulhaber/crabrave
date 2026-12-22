@@ -2425,39 +2425,6 @@ impl FollowersBuilder {
     }
 }
 
-/// NPF fetch format for a single post, set via [`BlogPost::post_format`]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PostFormat {
-    /// Neue Post Format content blocks (the default)
-    Npf,
-    /// Legacy HTML content
-    Legacy,
-}
-
-impl PostFormat {
-    /// Returns the string representation used in API requests
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            PostFormat::Npf => "npf",
-            PostFormat::Legacy => "legacy",
-        }
-    }
-}
-
-impl std::fmt::Display for PostFormat {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.as_str())
-    }
-}
-
-/// Query parameters for fetching a single post
-#[derive(Debug, Clone, Serialize, Default)]
-struct BlogPostQuery {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    post_format: Option<PostFormat>,
-}
-
 /// Handler for operations on a specific blog post
 ///
 /// Provides methods for fetching, editing, deleting, and muting an individual post.
@@ -2467,26 +2434,14 @@ pub struct BlogPost {
     client: Crabrave,
     blog: BlogIdentifier,
     id: String,
-    post_format: Option<PostFormat>,
 }
 
 impl BlogPost {
     pub(crate) fn new(client: Crabrave, blog: BlogIdentifier, id: String) -> Self {
-        Self {
-            client,
-            blog,
-            id,
-            post_format: None,
-        }
+        Self { client, blog, id }
     }
 
-    /// Requests the post in a specific format: `Npf` (the default) or `Legacy`
-    pub fn post_format(mut self, format: PostFormat) -> Self {
-        self.post_format = Some(format);
-        self
-    }
-
-    /// Fetches this post
+    /// Fetches this post in NPF, converting legacy posts
     ///
     /// # Example
     ///
@@ -2501,10 +2456,7 @@ impl BlogPost {
     /// ```
     pub async fn get(self) -> CrabResult<Post> {
         let path = format!("blog/{}/posts/{}", self.blog.as_str(), self.id);
-        let query = BlogPostQuery {
-            post_format: self.post_format,
-        };
-        self.client.get_with_query(&path, &query).await
+        self.client.get(&path).await
     }
 
     /// Deletes this post
