@@ -2,7 +2,7 @@
 //!
 //! This module provides types for specifying media to upload when creating or editing posts.
 
-use crate::CrabResult;
+use crate::{CrabError, CrabResult};
 use camino::{Utf8Path, Utf8PathBuf};
 
 /// A source of media data to upload to Tumblr
@@ -129,6 +129,98 @@ impl MediaSource {
     /// Consumes the source, returning its bytes
     pub(crate) fn into_bytes(self) -> Vec<u8> {
         self.data
+    }
+}
+
+/// Media attached to a post builder, keyed by the identifier its block uses
+#[derive(Debug, Default)]
+pub(crate) struct MediaUploads {
+    sources: Vec<(String, MediaSource)>,
+    next_id: usize,
+}
+
+impl MediaUploads {
+    /// Returns an identifier that no upload uses yet
+    pub(crate) fn generate_identifier(&mut self) -> String {
+        loop {
+            let identifier = format!("media_{}", self.next_id);
+            self.next_id += 1;
+            if !self.contains(&identifier) {
+                return identifier;
+            }
+        }
+    }
+
+    /// Attaches a source. Conflicts are reported by [`into_parts`](Self::into_parts).
+    pub(crate) fn insert(&mut self, identifier: String, source: MediaSource) {
+        self.sources.push((identifier, source));
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.sources.is_empty()
+    }
+
+    pub(crate) fn contains(&self, identifier: &str) -> bool {
+        self.sources.iter().any(|(id, _)| id == identifier)
+    }
+
+    /// Returns the form parts to upload alongside `content`, in insertion order
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CrabError::InvalidParameter`] if an identifier is reserved,
+    /// malformed, used twice, or not referenced by any block in `content`.
+    pub(crate) fn into_parts(
+        self,
+        content: &serde_json::Value,
+    ) -> CrabResult<Vec<(String, MediaSource)>> {
+        let invalid = |identifier: &str, problem: &str| {
+            CrabError::InvalidParameter(format!("media identifier {identifier:?} {problem}"))
+        };
+
+        for (i, (identifier, _)) in self.sources.iter().enumerate() {
+            if identifier == "json" {
+                return Err(invalid(identifier, "is reserved for the request body"));
+            }
+            if !is_plain_form_name(identifier) {
+                return Err(invalid(
+                    identifier,
+                    "contains characters that cannot be sent as a form field name",
+                ));
+            }
+            if self.sources[..i].iter().any(|(id, _)| id == identifier) {
+                return Err(invalid(identifier, "is used by more than one upload"));
+            }
+            if !references_identifier(content, identifier) {
+                return Err(invalid(identifier, "is not used by any content block"));
+            }
+        }
+        Ok(self.sources)
+    }
+}
+
+/// Whether reqwest sends `name` as a plain `name="..."` form parameter
+///
+/// Any other name is sent as `name*=utf-8''...`, which RFC 7578 does not allow
+/// for form data, so the server may not match it to its block.
+fn is_plain_form_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_graphic() && !br##""#<>`?{}/%"##.contains(&b))
+}
+
+/// Whether any object nested in `value` has this `identifier`
+fn references_identifier(value: &serde_json::Value, identifier: &str) -> bool {
+    match value {
+        serde_json::Value::Object(map) => {
+            map.get("identifier").and_then(|v| v.as_str()) == Some(identifier)
+                || map.values().any(|v| references_identifier(v, identifier))
+        }
+        serde_json::Value::Array(items) => {
+            items.iter().any(|v| references_identifier(v, identifier))
+        }
+        _ => false,
     }
 }
 
