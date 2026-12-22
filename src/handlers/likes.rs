@@ -42,7 +42,7 @@ impl LikesBuilder {
         &self.query
     }
 
-    pub fn user(client: Crabrave) -> Self {
+    pub(crate) fn user(client: Crabrave) -> Self {
         Self {
             client,
             query: LikesQuery::default(),
@@ -50,7 +50,7 @@ impl LikesBuilder {
         }
     }
 
-    pub fn blog(client: Crabrave, name: impl Into<BlogIdentifier>) -> Self {
+    pub(crate) fn blog(client: Crabrave, name: impl Into<BlogIdentifier>) -> Self {
         Self {
             client,
             query: LikesQuery::default(),
