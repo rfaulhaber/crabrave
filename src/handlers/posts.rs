@@ -292,7 +292,6 @@ impl CreatePostBuilder {
                 cropped: None,
                 has_original_dimensions: None,
                 colors: None,
-                exif: None,
             }],
             alt_text: None,
             caption: None,
@@ -300,6 +299,7 @@ impl CreatePostBuilder {
             colors: None,
             feedback_token: None,
             poster: None,
+            exif: None,
         });
 
         self.media_sources.insert(identifier, source);
@@ -351,7 +351,6 @@ impl CreatePostBuilder {
                 cropped: None,
                 has_original_dimensions: None,
                 colors: None,
-                exif: None,
             })),
             url: None,
             provider: Some("tumblr".to_string()),
@@ -414,7 +413,6 @@ impl CreatePostBuilder {
                 cropped: None,
                 has_original_dimensions: None,
                 colors: None,
-                exif: None,
             })),
             url: None,
             provider: Some("tumblr".to_string()),
@@ -631,7 +629,6 @@ impl EditPostBuilder {
                 cropped: None,
                 has_original_dimensions: None,
                 colors: None,
-                exif: None,
             }],
             alt_text: None,
             caption: None,
@@ -639,6 +636,7 @@ impl EditPostBuilder {
             colors: None,
             feedback_token: None,
             poster: None,
+            exif: None,
         };
 
         self.content.get_or_insert_with(Vec::new).push(image_block);
@@ -666,7 +664,6 @@ impl EditPostBuilder {
                 cropped: None,
                 has_original_dimensions: None,
                 colors: None,
-                exif: None,
             })),
             url: None,
             provider: Some("tumblr".to_string()),
@@ -705,7 +702,6 @@ impl EditPostBuilder {
                 cropped: None,
                 has_original_dimensions: None,
                 colors: None,
-                exif: None,
             })),
             url: None,
             provider: Some("tumblr".to_string()),
@@ -1103,7 +1099,6 @@ mod tests {
                     cropped: None,
                     has_original_dimensions: None,
                     colors: None,
-                    exif: None,
                 }],
                 alt_text: Some("Custom image".to_string()),
                 caption: None,
@@ -1111,6 +1106,7 @@ mod tests {
                 colors: None,
                 feedback_token: None,
                 poster: None,
+                exif: None,
             }])
             .media_source("custom_id", media_source);
 

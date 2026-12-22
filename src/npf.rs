@@ -74,6 +74,15 @@ pub enum ContentBlock {
             deserialize_with = "deserialize_media_object_lenient"
         )]
         poster: Option<Box<MediaObject>>,
+        /// EXIF metadata from the original image.
+        ///
+        /// Not in the NPF spec; the API sends it on the block, next to `media`.
+        #[serde(
+            skip_serializing_if = "Option::is_none",
+            default,
+            deserialize_with = "crate::empty_object_as_none"
+        )]
+        exif: Option<Box<MediaExif>>,
     },
     /// Link content block
     Link {
@@ -315,9 +324,6 @@ pub struct MediaObject {
     /// Extracted colors from the image (c0, c1, c2, c3, c4 as hex strings)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub colors: Option<MediaColors>,
-    /// EXIF metadata from the original image
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub exif: Option<MediaExif>,
 }
 
 /// Extracted color palette from an image
@@ -341,28 +347,66 @@ pub struct MediaColors {
 }
 
 /// EXIF metadata from an image
+///
+/// Only `Time` has been observed live, as a string. Numbers are accepted for
+/// every field and kept as strings.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MediaExif {
     /// Timestamp when the photo was taken (Unix timestamp as string)
-    #[serde(rename = "Time", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "Time",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::deserialize_opt_string_or_number"
+    )]
     pub time: Option<String>,
     /// Camera make
-    #[serde(rename = "Make", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "Make",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::deserialize_opt_string_or_number"
+    )]
     pub make: Option<String>,
     /// Camera model
-    #[serde(rename = "Model", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "Model",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::deserialize_opt_string_or_number"
+    )]
     pub model: Option<String>,
     /// Focal length
-    #[serde(rename = "FocalLength", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "FocalLength",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::deserialize_opt_string_or_number"
+    )]
     pub focal_length: Option<String>,
     /// Aperture value
-    #[serde(rename = "Aperture", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "Aperture",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::deserialize_opt_string_or_number"
+    )]
     pub aperture: Option<String>,
     /// Exposure time
-    #[serde(rename = "Exposure", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "Exposure",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::deserialize_opt_string_or_number"
+    )]
     pub exposure: Option<String>,
     /// ISO speed
-    #[serde(rename = "ISO", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "ISO",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::deserialize_opt_string_or_number"
+    )]
     pub iso: Option<String>,
 }
 
@@ -493,10 +537,11 @@ pub enum PaywallSubtype {
     Divider,
     /// Disabled paywall
     Disabled,
-    /// Catch-all for unrecognized paywall subtypes.
-    /// Prevents deserialization failures when the API introduces new types.
-    #[serde(other)]
-    Unknown,
+    /// Catch-all preserving the value of unrecognized paywall subtypes.
+    /// Prevents deserialization failures when the API introduces new types and
+    /// round-trips the value unchanged on serialization.
+    #[serde(untagged)]
+    Unknown(String),
 }
 
 /// A single answer option in a poll
@@ -662,7 +707,6 @@ impl ContentBlock {
                 cropped: None,
                 has_original_dimensions: None,
                 colors: None,
-                exif: None,
             }],
             alt_text: None,
             caption: None,
@@ -670,6 +714,7 @@ impl ContentBlock {
             colors: None,
             feedback_token: None,
             poster: None,
+            exif: None,
         }
     }
 
@@ -751,6 +796,8 @@ impl<'de> Deserialize<'de> for ContentBlock {
                 feedback_token: Option<String>,
                 #[serde(default, deserialize_with = "deserialize_media_object_lenient")]
                 poster: Option<Box<MediaObject>>,
+                #[serde(default, deserialize_with = "crate::empty_object_as_none")]
+                exif: Option<Box<MediaExif>>,
             },
             Link {
                 url: String,
@@ -834,6 +881,7 @@ impl<'de> Deserialize<'de> for ContentBlock {
                 colors,
                 feedback_token,
                 poster,
+                exif,
             } => ContentBlock::Image {
                 media,
                 alt_text,
@@ -842,6 +890,7 @@ impl<'de> Deserialize<'de> for ContentBlock {
                 colors,
                 feedback_token,
                 poster,
+                exif,
             },
             Tagged::Link {
                 url,
@@ -1240,7 +1289,6 @@ mod tests {
                 cropped: None,
                 has_original_dimensions: None,
                 colors: None,
-                exif: None,
             })),
             url: None,
             provider: Some("tumblr".to_string()),
@@ -1508,7 +1556,7 @@ mod tests {
         let block: ContentBlock = serde_json::from_value(json).unwrap();
         match block {
             ContentBlock::Paywall { subtype, .. } => {
-                assert!(matches!(subtype, Some(PaywallSubtype::Unknown)));
+                assert!(matches!(subtype, Some(PaywallSubtype::Unknown(_))));
             }
             _ => panic!("Expected Paywall block"),
         }
