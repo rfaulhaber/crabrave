@@ -89,6 +89,7 @@ impl Blogs {
     /// match avatar {
     ///     AvatarResponse::ImageUrl { avatar_url } => println!("Avatar URL: {}", avatar_url),
     ///     AvatarResponse::ImageData(data) => println!("Got {} bytes of image data", data.len()),
+    ///     _ => {}
     /// }
     /// # Ok(())
     /// # }
@@ -720,6 +721,7 @@ impl Blogs {
 
 /// Response from the blog info endpoint
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct BlogInfo {
     /// Blog information
     pub blog: Blog,
@@ -727,6 +729,7 @@ pub struct BlogInfo {
 
 /// Response from the avatar endpoint
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum AvatarResponse {
     ImageData(Vec<u8>),
     ImageUrl { avatar_url: String },
@@ -740,6 +743,7 @@ pub(crate) struct AvatarResponseUrl {
 /// Sort order for posts returned by [`PostsBuilder`]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum SortOrder {
     /// Newest posts first (the default)
     Desc,
@@ -766,6 +770,7 @@ impl std::fmt::Display for SortOrder {
 /// Post body format requested by [`PostsBuilder`], as an alternative to HTML
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum PostFilter {
     /// Plain text, HTML stripped
     Text,
@@ -1115,6 +1120,7 @@ impl QueueBuilder {
 
 /// Response from the queue endpoint
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct QueueResponse {
     /// List of queued posts
     pub posts: Vec<Post>,
@@ -1134,6 +1140,7 @@ struct ReorderQueueRequest {
 
 /// Response from queue reorder/shuffle operations
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct QueueActionResponse {
     /// Success status (may not always be present)
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1215,6 +1222,7 @@ impl DraftsBuilder {
 
 /// Response from the drafts endpoint
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct DraftsResponse {
     /// List of draft posts
     pub posts: Vec<Post>,
@@ -1319,6 +1327,7 @@ impl SubmissionBuilder {
 
 /// Response from the submissions endpoint
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SubmissionResponse {
     /// List of submission posts
     pub posts: Vec<Post>,
@@ -1417,6 +1426,7 @@ impl std::fmt::Display for NotificationType {
 
 /// Represents a Tumblr notification/activity item
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Notification {
     /// Unique identifier for this notification
     pub id: String,
@@ -1459,6 +1469,7 @@ pub struct Notification {
 
 /// Pagination links for notifications
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct NotificationLinks {
     /// Link to fetch the next page of notifications
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1467,6 +1478,7 @@ pub struct NotificationLinks {
 
 /// Next page link structure
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct NotificationNextLink {
     /// The href for the next page (contains query parameters)
     pub href: String,
@@ -1474,6 +1486,7 @@ pub struct NotificationNextLink {
 
 /// Response from the notifications endpoint
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct NotificationsResponse {
     /// List of notifications
     pub notifications: Vec<Notification>,
@@ -1646,6 +1659,7 @@ impl NotificationsBuilder {
 /// Response formatting modes for the notes endpoint
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum NoteMode {
     /// Returns all notes in reverse chronological order (default)
     #[default]
@@ -1681,6 +1695,7 @@ impl std::fmt::Display for NoteMode {
 
 /// Represents a note (interaction) on a Tumblr post
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Note {
     /// Type of interaction (reblog, like, reply, posted, etc.)
     #[serde(rename = "type")]
@@ -1730,6 +1745,7 @@ pub struct Note {
 
 /// Pagination links for notes
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct NoteLinks {
     /// Link to fetch the next page of notes
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1738,6 +1754,7 @@ pub struct NoteLinks {
 
 /// Next page link structure for notes
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct NoteNextLink {
     /// Query parameters for the next page
     pub query_params: NoteNextQueryParams,
@@ -1745,6 +1762,7 @@ pub struct NoteNextLink {
 
 /// Query parameters embedded in next link
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct NoteNextQueryParams {
     /// Post ID
     pub id: String,
@@ -1809,6 +1827,7 @@ where
 /// rest (likes, plain reblogs) into rollup groups, each carrying its own
 /// aggregate counts and a sample of the collapsed notes.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct RollupNoteGroup {
     /// Sample of the notes collapsed into this group
     #[serde(default)]
@@ -1826,6 +1845,7 @@ pub struct RollupNoteGroup {
 
 /// Response from the notes endpoint
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct NotesResponse {
     /// List of notes
     pub notes: Vec<Note>,
@@ -2047,6 +2067,7 @@ impl PagesBuilder {
 
 /// Response from the pages endpoint
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PagesResponse {
     /// List of custom pages
     pub pages: Vec<BlogPage>,
@@ -2057,6 +2078,7 @@ pub struct PagesResponse {
 
 /// Response from the single page endpoint
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SinglePageResponse {
     /// The requested page
     pub page: BlogPage,
@@ -2066,6 +2088,7 @@ pub struct SinglePageResponse {
 ///
 /// Pages are static content sections distinct from regular posts.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct BlogPage {
     /// Page title
     pub title: String,
@@ -2080,6 +2103,7 @@ pub struct BlogPage {
 
 /// Response from the posts endpoint
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PostsResponse {
     /// List of posts
     pub posts: Vec<Post>,
@@ -2099,6 +2123,7 @@ pub struct PostsResponse {
 /// This struct captures all fields from the Tumblr API response when using NPF mode.
 /// NPF provides structured content blocks instead of legacy HTML.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Post {
     // === Identification ===
     /// Post ID
@@ -2295,6 +2320,7 @@ pub struct Post {
 /// object only to first-party clients, so posts fetched with third-party API credentials
 /// arrive without it and [`Post::community_labels`] deserializes to `None`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct CommunityLabels {
     /// Whether the post carries any community label. When `true` with an empty
     /// `categories`, the post is flagged under the generic `mature` label.
@@ -2311,6 +2337,7 @@ pub struct CommunityLabels {
 
 /// Item in a reblog trail
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct TrailItem {
     /// Content blocks in this trail item (NPF format)
     /// Note: Legacy posts may have this as a string; we skip those
@@ -2335,6 +2362,7 @@ pub struct TrailItem {
 
 /// Post reference in a trail item
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct TrailPost {
     /// Post ID
     #[serde(
@@ -2347,6 +2375,7 @@ pub struct TrailPost {
 
 /// Blog reference in a trail item
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct TrailBlog {
     /// Blog name
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2397,6 +2426,7 @@ impl BlocksBuilder {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct BlockedBlog {
     pub name: String,
     pub title: String,
@@ -2411,6 +2441,7 @@ pub struct BlockedBlog {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct BlocksResponse {
     pub blocked_tumblelogs: Vec<BlockedBlog>,
     #[serde(rename = "_links", default, skip_serializing_if = "Option::is_none")]
@@ -2425,6 +2456,7 @@ enum BlockBlogRequest {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[non_exhaustive]
 pub struct BlockBlogResponse {
     pub already_blocked: bool,
 }
@@ -2448,6 +2480,7 @@ struct FollowersQuery {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[non_exhaustive]
 pub struct FollowersResponse {
     pub total_users: u64,
     pub users: Vec<FollowerUser>,
@@ -2456,6 +2489,7 @@ pub struct FollowersResponse {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[non_exhaustive]
 pub struct FollowerUser {
     pub name: String,
     pub url: String,

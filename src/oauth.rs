@@ -20,6 +20,7 @@ type ConfiguredBasicClient =
 /// An OAuth scope that this client will use.
 /// See [Tumblr's documentation around OAuth authorization](https://www.tumblr.com/docs/en/api/v2#oauth2-authorization) for more information.
 #[derive(Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum OAuthScope {
     /// "basic" scope
     Basic,
@@ -309,6 +310,7 @@ fn token_error(action: &str, error: RequestTokenError<CrabError, BasicErrorRespo
 ///
 /// Contains the access token and optional refresh token received from Tumblr.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct OAuth2Token {
     /// The access token used to authenticate API requests
     pub access_token: String,

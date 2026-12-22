@@ -37,6 +37,7 @@ async fn error_without_response_key_keeps_message_and_details() {
             status,
             message,
             errors,
+            ..
         }) => {
             assert_eq!(status, 400);
             assert!(message.starts_with("Bad Request"), "message: {message}");

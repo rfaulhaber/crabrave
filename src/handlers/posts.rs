@@ -42,12 +42,20 @@ use crate::{
     BlogIdentifier, CrabResult, Crabrave,
     handlers::blog::Post,
     media::{MediaSource, MediaUploads},
-    npf::{ContentBlock, LayoutBlock, MediaObject},
+    npf::{AudioBlock, ContentBlock, ImageBlock, LayoutBlock, MediaObject, VideoBlock},
 };
 use serde::{Deserialize, Serialize};
 
+/// Describes an upload to the block that shows it.
+fn upload_object(identifier: &str, source: &MediaSource) -> MediaObject {
+    let mut media = MediaObject::upload(identifier);
+    media.media_type = source.mime_type().map(str::to_owned);
+    media
+}
+
 /// Response from getting a single post
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PostResponse {
     /// The requested post
     pub post: Post,
@@ -58,6 +66,7 @@ pub struct PostResponse {
 /// The live API returns `id` as a JSON number here (unlike post creation,
 /// which returns a string), alongside a redundant `id_string`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct DeleteResponse {
     /// Post ID that was deleted
     #[serde(
@@ -73,6 +82,7 @@ pub struct DeleteResponse {
 
 /// Response from creating a post
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct CreatePostResponse {
     /// ID of the created post
     pub id: String,
@@ -80,6 +90,7 @@ pub struct CreatePostResponse {
 
 /// Response from muting a post's notifications
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct MuteResponse {
     /// Whether the post is now muted
     #[serde(default)]
@@ -156,8 +167,8 @@ impl CreatePostBuilder {
     }
 
     /// Adds a single content block to the post
-    pub fn add_block(mut self, block: ContentBlock) -> Self {
-        self.content.push(block);
+    pub fn add_block(mut self, block: impl Into<ContentBlock>) -> Self {
+        self.content.push(block.into());
         self
     }
 
@@ -271,29 +282,8 @@ impl CreatePostBuilder {
     /// ```
     pub fn add_image(mut self, source: MediaSource) -> Self {
         let identifier = self.media_sources.generate_identifier();
-        let mime_type = source.mime_type().map(|s| s.to_string());
-
-        self.content.push(ContentBlock::Image {
-            media: vec![MediaObject {
-                url: String::new(),
-                media_type: mime_type,
-                media_key: None,
-                identifier: Some(identifier.clone()),
-                width: None,
-                height: None,
-                original_dimensions_missing: None,
-                cropped: None,
-                has_original_dimensions: None,
-                colors: None,
-            }],
-            alt_text: None,
-            caption: None,
-            attribution: None,
-            colors: None,
-            feedback_token: None,
-            poster: None,
-            exif: None,
-        });
+        self.content
+            .push(ImageBlock::new(upload_object(&identifier, &source)).into());
 
         self.media_sources.insert(identifier, source);
         self
@@ -330,32 +320,8 @@ impl CreatePostBuilder {
     /// ```
     pub fn add_video(mut self, source: MediaSource) -> Self {
         let identifier = self.media_sources.generate_identifier();
-        let mime_type = source.mime_type().map(|s| s.to_string());
-
-        self.content.push(ContentBlock::Video {
-            media: Some(Box::new(MediaObject {
-                url: String::new(),
-                media_type: mime_type,
-                media_key: None,
-                identifier: Some(identifier.clone()),
-                width: None,
-                height: None,
-                original_dimensions_missing: None,
-                cropped: None,
-                has_original_dimensions: None,
-                colors: None,
-            })),
-            url: None,
-            provider: Some("tumblr".to_string()),
-            embed_html: None,
-            embed_iframe: None,
-            embed_url: None,
-            poster: None,
-            attribution: None,
-            can_autoplay_on_cellular: None,
-            duration: None,
-            metadata: None,
-        });
+        self.content
+            .push(VideoBlock::native(upload_object(&identifier, &source)).into());
 
         self.media_sources.insert(identifier, source);
         self
@@ -392,32 +358,8 @@ impl CreatePostBuilder {
     /// ```
     pub fn add_audio(mut self, source: MediaSource) -> Self {
         let identifier = self.media_sources.generate_identifier();
-        let mime_type = source.mime_type().map(|s| s.to_string());
-
-        self.content.push(ContentBlock::Audio {
-            media: Some(Box::new(MediaObject {
-                url: String::new(),
-                media_type: mime_type,
-                media_key: None,
-                identifier: Some(identifier.clone()),
-                width: None,
-                height: None,
-                original_dimensions_missing: None,
-                cropped: None,
-                has_original_dimensions: None,
-                colors: None,
-            })),
-            url: None,
-            provider: Some("tumblr".to_string()),
-            artist: None,
-            album: None,
-            title: None,
-            embed_html: None,
-            embed_url: None,
-            poster: None,
-            attribution: None,
-            metadata: None,
-        });
+        self.content
+            .push(AudioBlock::native(upload_object(&identifier, &source)).into());
 
         self.media_sources.insert(identifier, source);
         self
@@ -536,8 +478,8 @@ impl EditPostBuilder {
     }
 
     /// Adds a single content block to the post
-    pub fn add_block(mut self, block: ContentBlock) -> Self {
-        self.content.get_or_insert_with(Vec::new).push(block);
+    pub fn add_block(mut self, block: impl Into<ContentBlock>) -> Self {
+        self.content.get_or_insert_with(Vec::new).push(block.into());
         self
     }
 
@@ -601,31 +543,9 @@ impl EditPostBuilder {
     /// block and associates it with the media source.
     pub fn add_image(mut self, source: MediaSource) -> Self {
         let identifier = self.media_sources.generate_identifier();
-        let mime_type = source.mime_type().map(|s| s.to_string());
-
-        let image_block = ContentBlock::Image {
-            media: vec![MediaObject {
-                url: String::new(),
-                media_type: mime_type,
-                media_key: None,
-                identifier: Some(identifier.clone()),
-                width: None,
-                height: None,
-                original_dimensions_missing: None,
-                cropped: None,
-                has_original_dimensions: None,
-                colors: None,
-            }],
-            alt_text: None,
-            caption: None,
-            attribution: None,
-            colors: None,
-            feedback_token: None,
-            poster: None,
-            exif: None,
-        };
-
-        self.content.get_or_insert_with(Vec::new).push(image_block);
+        self.content
+            .get_or_insert_with(Vec::new)
+            .push(ImageBlock::new(upload_object(&identifier, &source)).into());
         self.media_sources.insert(identifier, source);
         self
     }
@@ -636,34 +556,9 @@ impl EditPostBuilder {
     /// block and associates it with the media source.
     pub fn add_video(mut self, source: MediaSource) -> Self {
         let identifier = self.media_sources.generate_identifier();
-        let mime_type = source.mime_type().map(|s| s.to_string());
-
-        let video_block = ContentBlock::Video {
-            media: Some(Box::new(MediaObject {
-                url: String::new(),
-                media_type: mime_type,
-                media_key: None,
-                identifier: Some(identifier.clone()),
-                width: None,
-                height: None,
-                original_dimensions_missing: None,
-                cropped: None,
-                has_original_dimensions: None,
-                colors: None,
-            })),
-            url: None,
-            provider: Some("tumblr".to_string()),
-            embed_html: None,
-            embed_iframe: None,
-            embed_url: None,
-            poster: None,
-            attribution: None,
-            can_autoplay_on_cellular: None,
-            duration: None,
-            metadata: None,
-        };
-
-        self.content.get_or_insert_with(Vec::new).push(video_block);
+        self.content
+            .get_or_insert_with(Vec::new)
+            .push(VideoBlock::native(upload_object(&identifier, &source)).into());
         self.media_sources.insert(identifier, source);
         self
     }
@@ -674,34 +569,9 @@ impl EditPostBuilder {
     /// block and associates it with the media source.
     pub fn add_audio(mut self, source: MediaSource) -> Self {
         let identifier = self.media_sources.generate_identifier();
-        let mime_type = source.mime_type().map(|s| s.to_string());
-
-        let audio_block = ContentBlock::Audio {
-            media: Some(Box::new(MediaObject {
-                url: String::new(),
-                media_type: mime_type,
-                media_key: None,
-                identifier: Some(identifier.clone()),
-                width: None,
-                height: None,
-                original_dimensions_missing: None,
-                cropped: None,
-                has_original_dimensions: None,
-                colors: None,
-            })),
-            url: None,
-            provider: Some("tumblr".to_string()),
-            artist: None,
-            album: None,
-            title: None,
-            embed_html: None,
-            embed_url: None,
-            poster: None,
-            attribution: None,
-            metadata: None,
-        };
-
-        self.content.get_or_insert_with(Vec::new).push(audio_block);
+        self.content
+            .get_or_insert_with(Vec::new)
+            .push(AudioBlock::native(upload_object(&identifier, &source)).into());
         self.media_sources.insert(identifier, source);
         self
     }
@@ -755,6 +625,7 @@ impl EditPostBuilder {
 
 /// Response from editing a post
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct EditPostResponse {
     /// ID of the edited post
     #[serde(default)]
@@ -840,8 +711,8 @@ impl ReblogBuilder {
     }
 
     /// Adds a single content block to the reblog
-    pub fn add_block(mut self, block: ContentBlock) -> Self {
-        self.content.get_or_insert_with(Vec::new).push(block);
+    pub fn add_block(mut self, block: impl Into<ContentBlock>) -> Self {
+        self.content.get_or_insert_with(Vec::new).push(block.into());
         self
     }
 
@@ -962,7 +833,7 @@ mod tests {
         assert_eq!(builder.reblog_key, "reblogkey");
         assert!(matches!(
             builder.content.as_deref(),
-            Some([ContentBlock::Text { text, .. }]) if text == "Great post!"
+            Some([ContentBlock::Text(block)]) if block.text == "Great post!"
         ));
         assert_eq!(builder.tags, vec!["reblog", "interesting"]);
         assert_eq!(builder.state, Some("published".to_string()));
@@ -1069,27 +940,11 @@ mod tests {
 
         let media_source = MediaSource::from_bytes("custom.jpg", vec![1, 2, 3]);
         let builder = CreatePostBuilder::new(client, blog)
-            .content(vec![ContentBlock::Image {
-                media: vec![MediaObject {
-                    url: String::new(),
-                    media_type: Some("image/jpeg".to_string()),
-                    media_key: None,
-                    identifier: Some("custom_id".to_string()),
-                    width: None,
-                    height: None,
-                    original_dimensions_missing: None,
-                    cropped: None,
-                    has_original_dimensions: None,
-                    colors: None,
-                }],
-                alt_text: Some("Custom image".to_string()),
-                caption: None,
-                attribution: None,
-                colors: None,
-                feedback_token: None,
-                poster: None,
-                exif: None,
-            }])
+            .content(vec![
+                ImageBlock::new(MediaObject::upload("custom_id").media_type("image/jpeg"))
+                    .alt_text("Custom image")
+                    .into(),
+            ])
             .media_source("custom_id", media_source);
 
         assert_eq!(builder.content.len(), 1);

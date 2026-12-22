@@ -101,6 +101,7 @@ The project uses a modular structure with the main library in `lib.rs` and speci
 - Public `get`/`post`/`put`/`patch`/`delete` for endpoints without a dedicated method, as in Octocrab. Routes must be relative, so credentials never go to another host. Handlers use the internal `get_path`, `post_json` etc.
 - Automatic User-Agent header configuration
 - Timeouts and a proxy are builder settings (`http.rs`, shared with `OAuth2Config`); there are none by default beyond the system proxy
+- Public structs with public fields and public enums are `#[non_exhaustive]`; Clippy enforces it. Give a struct that users build a `new()` and setters
 - Keep reqwest, oauth2 and camino types out of public signatures, including `From` impls on `CrabError`: each breaking release of theirs would otherwise force one here
 - Built-in rate limit detection (429 status handling)
 
@@ -136,7 +137,7 @@ The project uses a modular structure with the main library in `lib.rs` and speci
 
 **NPF Module** (`npf.rs`)
 - Neue Post Format (NPF) types for modern Tumblr posts
-- `ContentBlock` enum: Text, Image, Link, Audio, Video
+- `ContentBlock` enum with one struct per block type (`TextBlock`, `ImageBlock`, ...); `Attribution` and `LayoutBlock` work the same way. Each struct is `#[non_exhaustive]`, so a new field is not a breaking change
 - `InlineFormat` for rich text formatting
 - `MediaObject` for media handling
 - `LayoutBlock` for content arrangement

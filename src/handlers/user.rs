@@ -6,6 +6,7 @@ use crate::{
     handlers::{following::FollowingBuilder, likes::LikesBuilder},
 };
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// API for user-related endpoints
 ///
@@ -541,6 +542,7 @@ impl Users {
 
 /// Response from the user info endpoint
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct UserInfo {
     /// User information
     pub user: User,
@@ -548,6 +550,7 @@ pub struct UserInfo {
 
 /// Response from the user limits endpoint
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct UserLimitsResponse {
     /// User limit information
     pub user: UserLimits,
@@ -559,6 +562,7 @@ pub struct UserLimitsResponse {
 /// `transparent`: it deserializes directly from that array into `communities`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(transparent)]
+#[non_exhaustive]
 pub struct JoinedCommunitiesResponse {
     /// List of communities the user has joined
     pub communities: Vec<crate::handlers::communities::Community>,
@@ -572,6 +576,7 @@ pub struct JoinedCommunitiesResponse {
 /// field is optional and new limit categories may appear without
 /// notice.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct UserLimits {
     /// Daily secondary blog creation limit
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -608,10 +613,17 @@ pub struct UserLimits {
     /// Daily reply like limit
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reply_likes: Option<Limit>,
+
+    /// Categories without a field of their own, by name
+    ///
+    /// Usually each value has the same shape as a [`Limit`].
+    #[serde(flatten)]
+    pub other: BTreeMap<String, serde_json::Value>,
 }
 
 /// A single rate limit with description and remaining count
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Limit {
     /// Human-readable description of this limit
     pub description: String,
@@ -722,6 +734,7 @@ impl DashboardBuilder {
 
 /// Response from the dashboard endpoint
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct DashboardResponse {
     /// List of posts from the user's dashboard
     pub posts: Vec<crate::handlers::blog::Post>,
@@ -747,6 +760,7 @@ struct LikeRequest {
 
 /// Response from follow/unfollow operations
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct FollowResponse {
     /// Information about the followed/unfollowed blog
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -805,6 +819,7 @@ impl FilteredTagsBuilder {
 
 /// Response from the filtered tags endpoint
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct FilteredTagsResponse {
     /// List of filtered tags
     pub filtered_tags: Vec<String>,
@@ -868,6 +883,7 @@ impl FilteredContentBuilder {
 
 /// Response from the filtered content endpoint
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct FilteredContentResponse {
     /// List of filtered content strings
     pub filtered_content: Vec<String>,

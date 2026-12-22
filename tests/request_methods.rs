@@ -201,7 +201,8 @@ async fn test_api_errors_and_rate_limits_are_reported() {
     assert!(matches!(
         busy,
         Err(CrabError::RateLimit {
-            retry_after: Some(30)
+            retry_after: Some(30),
+            ..
         })
     ));
 }

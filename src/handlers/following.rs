@@ -74,6 +74,7 @@ impl FollowingBuilder {
 
 /// Response from the following endpoints
 #[derive(Clone, Deserialize)]
+#[non_exhaustive]
 pub struct FollowingResponse {
     /// Followed blogs
     pub blogs: Vec<Blog>,

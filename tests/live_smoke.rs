@@ -147,6 +147,7 @@ async fn live_avatar() {
     {
         AvatarResponse::ImageData(bytes) => assert!(!bytes.is_empty()),
         AvatarResponse::ImageUrl { avatar_url } => assert!(avatar_url.starts_with("http")),
+        other => panic!("unexpected avatar response: {other:?}"),
     }
 }
 

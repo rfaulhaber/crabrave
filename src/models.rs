@@ -18,6 +18,7 @@ use std::fmt;
 /// let by_uuid = BlogIdentifier::Uuid("t:123456789".to_string());
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum BlogIdentifier {
     /// Blog name (e.g., "staff")
     Name(String),
@@ -62,6 +63,7 @@ impl From<&str> for BlogIdentifier {
 
 /// Information about a Tumblr blog
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Blog {
     /// Blog name (short name used in URLs)
     pub name: String,
@@ -153,6 +155,7 @@ pub struct Blog {
 
 /// Avatar image at a specific size
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct AvatarImage {
     /// Width in pixels
     pub width: u32,
@@ -167,6 +170,7 @@ pub struct AvatarImage {
 
 /// Blog theme configuration
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Theme {
     /// Avatar shape ("circle" or "square")
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -235,6 +239,7 @@ pub struct Theme {
 
 /// Information about a Tumblr user
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct User {
     /// Username
     pub name: String,
@@ -256,6 +261,7 @@ pub struct User {
 /// own pagination utilities; Tumblr's API does not return data shaped exactly
 /// like this on any single endpoint.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Page<T> {
     /// Items in the current page
     pub items: Vec<T>,
@@ -320,6 +326,7 @@ impl<T> Default for Page<T> {
 /// defaulted since the shape isn't validated beyond what individual
 /// endpoints happen to populate.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Link {
     /// URL for the link, relative to the API base
     #[serde(default)]
@@ -369,6 +376,7 @@ impl Link {
 /// precedence over this one where they exist. `Links` covers everything
 /// else.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Links {
     /// Link to the next page, if any
     #[serde(default)]
@@ -383,6 +391,7 @@ pub struct Links {
 
 /// Tumblrmart accessories (badges, checkmarks, etc.)
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct TumblrmartAccessories {
     /// List of badges the blog has
     #[serde(default)]
@@ -394,6 +403,7 @@ pub struct TumblrmartAccessories {
 
 /// A Tumblrmart badge
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Badge {
     /// Badge product group identifier (e.g., "blue-checkmark")
     pub product_group: String,

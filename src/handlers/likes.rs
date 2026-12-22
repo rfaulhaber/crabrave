@@ -140,6 +140,7 @@ mod tests {
 
 /// Response from the likes endpoint
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct LikesResponse {
     /// List of liked posts
     pub liked_posts: Vec<crate::handlers::blog::Post>,

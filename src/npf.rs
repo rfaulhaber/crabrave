@@ -6,10 +6,20 @@
 //! See [this](https://www.tumblr.com/docs/npf) for Tumblr's NPF specification.
 
 use serde::{Deserialize, Deserializer, Serialize};
+use std::ops::Range;
 
 /// A content block in the NPF format
 ///
-/// Content blocks are the building pieces of NPF posts.
+/// Content blocks are the building pieces of NPF posts. The methods here create
+/// simple ones; for more options, build the block's own type and convert it:
+///
+/// ```
+/// use crabrave::npf::{ContentBlock, TextBlock};
+///
+/// let item: ContentBlock = TextBlock::new("Milk")
+///     .subtype("unordered-list-item")
+///     .into();
+/// ```
 ///
 /// `Deserialize` is implemented by hand rather than derived: serde's
 /// per-variant `#[serde(untagged)]` (needed so `Unknown` can capture the raw
@@ -21,231 +31,19 @@ use serde::{Deserialize, Deserializer, Serialize};
 #[non_exhaustive]
 pub enum ContentBlock {
     /// Text content block
-    Text {
-        /// The text content
-        text: String,
-        /// Optional subtype (heading1, heading2, indented, quote, ordered-list-item, unordered-list-item, chat, quirky)
-        #[serde(skip_serializing_if = "Option::is_none")]
-        subtype: Option<String>,
-        /// Optional inline formatting
-        #[serde(skip_serializing_if = "Option::is_none")]
-        formatting: Option<Vec<InlineFormat>>,
-        /// Indentation level, from 0 to 7.
-        ///
-        /// Only meaningful for the `ordered-list-item`, `unordered-list-item`,
-        /// and `indented` subtypes.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        indent_level: Option<u8>,
-    },
+    Text(TextBlock),
     /// Image content block
-    Image {
-        /// Media objects for this image
-        media: Vec<MediaObject>,
-        /// Optional alt text
-        #[serde(skip_serializing_if = "Option::is_none")]
-        alt_text: Option<String>,
-        /// Optional caption
-        #[serde(skip_serializing_if = "Option::is_none")]
-        caption: Option<String>,
-        /// Optional attribution for the image source
-        #[serde(
-            skip_serializing_if = "Option::is_none",
-            default,
-            deserialize_with = "deserialize_attribution"
-        )]
-        attribution: Option<Attribution>,
-        /// Extracted colors from the image, keyed `c0`, `c1`, … `c9`, with
-        /// 3- or 6-character RGB hex strings as values.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        colors: Option<std::collections::HashMap<String, String>>,
-        /// Identifier for the GIF search result this image came from.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        feedback_token: Option<String>,
-        /// Poster/thumbnail media object for the image.
-        ///
-        /// The NPF spec's property table lists this as a single Media Object
-        /// sibling of `media`, but its worked example instead nests a
-        /// `poster` inside a `media[i]` entry; this models the table shape
-        /// and tolerates the API sending either a single object or an array
-        /// on the wire, the same as [`ContentBlock::Video`]'s `media` field.
-        #[serde(
-            skip_serializing_if = "Option::is_none",
-            default,
-            deserialize_with = "deserialize_media_object_lenient"
-        )]
-        poster: Option<Box<MediaObject>>,
-        /// EXIF metadata from the original image.
-        ///
-        /// Not in the NPF spec; the API sends it on the block, next to `media`.
-        #[serde(
-            skip_serializing_if = "Option::is_none",
-            default,
-            deserialize_with = "crate::empty_object_as_none"
-        )]
-        exif: Option<Box<MediaExif>>,
-    },
+    Image(ImageBlock),
     /// Link content block
-    Link {
-        /// The URL to link to
-        url: String,
-        /// Optional display text
-        #[serde(skip_serializing_if = "Option::is_none")]
-        title: Option<String>,
-        /// Optional description
-        #[serde(skip_serializing_if = "Option::is_none")]
-        description: Option<String>,
-        /// Optional poster/thumbnail images
-        #[serde(skip_serializing_if = "Option::is_none")]
-        poster: Option<Vec<MediaObject>>,
-        /// Content author, auto-populated from OpenGraph data when the block
-        /// is created with only a `url`.
-        ///
-        /// Populated values are capped at 140 characters in that path.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        author: Option<String>,
-        /// Name of the site the link points to, auto-populated from
-        /// OpenGraph data when the block is created with only a `url`.
-        ///
-        /// Populated values are capped at 140 characters in that path.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        site_name: Option<String>,
-    },
+    Link(LinkBlock),
     /// Audio content block
-    Audio {
-        /// Media objects for this audio (used for Tumblr-hosted audio)
-        #[serde(skip_serializing_if = "Option::is_none")]
-        media: Option<Box<MediaObject>>,
-        /// External audio URL (used for external providers like Spotify, Soundcloud)
-        #[serde(skip_serializing_if = "Option::is_none")]
-        url: Option<String>,
-        /// Audio provider (tumblr, spotify, soundcloud, bandcamp, etc.)
-        #[serde(skip_serializing_if = "Option::is_none")]
-        provider: Option<String>,
-        /// Optional artist name
-        #[serde(skip_serializing_if = "Option::is_none")]
-        artist: Option<String>,
-        /// Optional album name
-        #[serde(skip_serializing_if = "Option::is_none")]
-        album: Option<String>,
-        /// Optional track title
-        #[serde(skip_serializing_if = "Option::is_none")]
-        title: Option<String>,
-        /// Optional embed HTML for external providers
-        #[serde(
-            skip_serializing_if = "Option::is_none",
-            default,
-            deserialize_with = "deserialize_string_or_false"
-        )]
-        embed_html: Option<String>,
-        /// Optional embed URL for external providers
-        #[serde(skip_serializing_if = "Option::is_none")]
-        embed_url: Option<String>,
-        /// Optional poster/thumbnail images
-        #[serde(skip_serializing_if = "Option::is_none")]
-        poster: Option<Vec<MediaObject>>,
-        /// Optional attribution for the audio source
-        #[serde(
-            skip_serializing_if = "Option::is_none",
-            default,
-            deserialize_with = "deserialize_attribution"
-        )]
-        attribution: Option<Attribution>,
-        /// Optional metadata from the provider
-        #[serde(skip_serializing_if = "Option::is_none")]
-        metadata: Option<AudioMetadata>,
-    },
+    Audio(AudioBlock),
     /// Video content block
-    Video {
-        /// Media object for this video (used for Tumblr-hosted video)
-        #[serde(
-            skip_serializing_if = "Option::is_none",
-            default,
-            deserialize_with = "deserialize_media_object_lenient"
-        )]
-        media: Option<Box<MediaObject>>,
-        /// External video URL (used for external providers like YouTube, Vimeo)
-        #[serde(skip_serializing_if = "Option::is_none")]
-        url: Option<String>,
-        /// Video provider (tumblr, youtube, vimeo, etc.)
-        #[serde(skip_serializing_if = "Option::is_none")]
-        provider: Option<String>,
-        /// Optional embed HTML for external providers
-        #[serde(
-            skip_serializing_if = "Option::is_none",
-            default,
-            deserialize_with = "deserialize_string_or_false"
-        )]
-        embed_html: Option<String>,
-        /// Optional embed iframe for external providers
-        #[serde(skip_serializing_if = "Option::is_none")]
-        embed_iframe: Option<EmbedIframe>,
-        /// Optional embed URL for external providers
-        #[serde(skip_serializing_if = "Option::is_none")]
-        embed_url: Option<String>,
-        /// Optional poster/thumbnail images
-        #[serde(skip_serializing_if = "Option::is_none")]
-        poster: Option<Vec<MediaObject>>,
-        /// Optional attribution for the video source
-        #[serde(
-            skip_serializing_if = "Option::is_none",
-            default,
-            deserialize_with = "deserialize_attribution"
-        )]
-        attribution: Option<Attribution>,
-        /// Whether the video can autoplay on cellular connections
-        #[serde(skip_serializing_if = "Option::is_none")]
-        can_autoplay_on_cellular: Option<bool>,
-        /// Video duration in milliseconds
-        #[serde(skip_serializing_if = "Option::is_none")]
-        duration: Option<f64>,
-        /// Optional metadata from the provider
-        #[serde(skip_serializing_if = "Option::is_none")]
-        metadata: Option<VideoMetadata>,
-    },
+    Video(VideoBlock),
     /// Paywall content block for premium content
-    Paywall {
-        /// Paywall subtype
-        #[serde(skip_serializing_if = "Option::is_none")]
-        subtype: Option<PaywallSubtype>,
-        /// URL for the paywall CTA
-        #[serde(skip_serializing_if = "Option::is_none")]
-        url: Option<String>,
-        /// Text for the paywall CTA
-        #[serde(skip_serializing_if = "Option::is_none")]
-        text: Option<String>,
-        /// Whether the paywall is for supporters only
-        #[serde(skip_serializing_if = "Option::is_none")]
-        is_visible: Option<bool>,
-        /// The CTA title that appears above the main text.
-        ///
-        /// Required by the spec for the `cta` and `disabled` subtypes; absent
-        /// otherwise, hence `Option` here.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        title: Option<String>,
-        /// Divider color as a hex string (e.g. `#eeeeee`).
-        ///
-        /// Only applicable to the `divider` subtype.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        color: Option<String>,
-    },
+    Paywall(PaywallBlock),
     /// Poll content block
-    Poll {
-        /// Unique client-side identifier for this poll
-        client_id: String,
-        /// The poll question
-        question: String,
-        /// Available answers
-        answers: Vec<PollAnswer>,
-        /// Poll settings (voting rules, expiration, etc.)
-        #[serde(skip_serializing_if = "Option::is_none")]
-        settings: Option<PollSettings>,
-        /// When the poll was created (human-readable)
-        #[serde(skip_serializing_if = "Option::is_none")]
-        created_at: Option<String>,
-        /// When the poll was created (Unix timestamp)
-        #[serde(skip_serializing_if = "Option::is_none")]
-        timestamp: Option<i64>,
-    },
+    Poll(PollBlock),
     /// Catch-all preserving the original JSON of unrecognized content block types.
     /// Prevents deserialization failures when the API introduces new types and
     /// round-trips the captured value unchanged on serialization.
@@ -253,8 +51,260 @@ pub enum ContentBlock {
     Unknown(serde_json::Value),
 }
 
+/// Text content
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct TextBlock {
+    /// The text content
+    pub text: String,
+    /// Optional subtype (heading1, heading2, indented, quote, ordered-list-item, unordered-list-item, chat, quirky)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subtype: Option<String>,
+    /// Optional inline formatting
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub formatting: Option<Vec<InlineFormat>>,
+    /// Indentation level, from 0 to 7.
+    ///
+    /// Only meaningful for the `ordered-list-item`, `unordered-list-item`,
+    /// and `indented` subtypes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub indent_level: Option<u8>,
+}
+
+/// An image
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct ImageBlock {
+    /// Media objects for this image
+    pub media: Vec<MediaObject>,
+    /// Optional alt text
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alt_text: Option<String>,
+    /// Optional caption
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub caption: Option<String>,
+    /// Optional attribution for the image source
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        default,
+        deserialize_with = "deserialize_attribution"
+    )]
+    pub attribution: Option<Attribution>,
+    /// Extracted colors from the image, keyed `c0`, `c1`, … `c9`, with
+    /// 3- or 6-character RGB hex strings as values.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub colors: Option<std::collections::HashMap<String, String>>,
+    /// Identifier for the GIF search result this image came from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub feedback_token: Option<String>,
+    /// Poster/thumbnail media object for the image.
+    ///
+    /// The NPF spec's property table lists this as a single Media Object
+    /// sibling of `media`, but its worked example instead nests a
+    /// `poster` inside a `media[i]` entry; this models the table shape
+    /// and tolerates the API sending either a single object or an array
+    /// on the wire, the same as [`VideoBlock::media`].
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        default,
+        deserialize_with = "deserialize_media_object_lenient"
+    )]
+    pub poster: Option<Box<MediaObject>>,
+    /// EXIF metadata from the original image.
+    ///
+    /// Not in the NPF spec; the API sends it on the block, next to `media`.
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        default,
+        deserialize_with = "crate::empty_object_as_none"
+    )]
+    pub exif: Option<Box<MediaExif>>,
+}
+
+/// A link, shown as a card
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct LinkBlock {
+    /// The URL to link to
+    pub url: String,
+    /// Optional display text
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Optional description
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Optional poster/thumbnail images
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub poster: Option<Vec<MediaObject>>,
+    /// Content author, auto-populated from OpenGraph data when the block
+    /// is created with only a `url`.
+    ///
+    /// Populated values are capped at 140 characters in that path.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    /// Name of the site the link points to, auto-populated from
+    /// OpenGraph data when the block is created with only a `url`.
+    ///
+    /// Populated values are capped at 140 characters in that path.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub site_name: Option<String>,
+}
+
+/// Audio, either hosted by Tumblr or by an external provider
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct AudioBlock {
+    /// Media objects for this audio (used for Tumblr-hosted audio)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub media: Option<Box<MediaObject>>,
+    /// External audio URL (used for external providers like Spotify, Soundcloud)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// Audio provider (tumblr, spotify, soundcloud, bandcamp, etc.)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    /// Optional artist name
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub artist: Option<String>,
+    /// Optional album name
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub album: Option<String>,
+    /// Optional track title
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Optional embed HTML for external providers
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        default,
+        deserialize_with = "deserialize_string_or_false"
+    )]
+    pub embed_html: Option<String>,
+    /// Optional embed URL for external providers
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub embed_url: Option<String>,
+    /// Optional poster/thumbnail images
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub poster: Option<Vec<MediaObject>>,
+    /// Optional attribution for the audio source
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        default,
+        deserialize_with = "deserialize_attribution"
+    )]
+    pub attribution: Option<Attribution>,
+    /// Optional metadata from the provider
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<AudioMetadata>,
+}
+
+/// Video, either hosted by Tumblr or by an external provider
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct VideoBlock {
+    /// Media object for this video (used for Tumblr-hosted video)
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        default,
+        deserialize_with = "deserialize_media_object_lenient"
+    )]
+    pub media: Option<Box<MediaObject>>,
+    /// External video URL (used for external providers like YouTube, Vimeo)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// Video provider (tumblr, youtube, vimeo, etc.)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    /// Optional embed HTML for external providers
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        default,
+        deserialize_with = "deserialize_string_or_false"
+    )]
+    pub embed_html: Option<String>,
+    /// Optional embed iframe for external providers
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub embed_iframe: Option<EmbedIframe>,
+    /// Optional embed URL for external providers
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub embed_url: Option<String>,
+    /// Optional poster/thumbnail images
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub poster: Option<Vec<MediaObject>>,
+    /// Optional attribution for the video source
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        default,
+        deserialize_with = "deserialize_attribution"
+    )]
+    pub attribution: Option<Attribution>,
+    /// Whether the video can autoplay on cellular connections
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub can_autoplay_on_cellular: Option<bool>,
+    /// Video duration in milliseconds
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration: Option<f64>,
+    /// Optional metadata from the provider
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<VideoMetadata>,
+}
+
+/// A paywall for premium content
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct PaywallBlock {
+    /// Paywall subtype
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subtype: Option<PaywallSubtype>,
+    /// URL for the paywall CTA
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// Text for the paywall CTA
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// Whether the paywall is for supporters only
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_visible: Option<bool>,
+    /// The CTA title that appears above the main text.
+    ///
+    /// Required by the spec for the `cta` and `disabled` subtypes; absent
+    /// otherwise, hence `Option` here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Divider color as a hex string (e.g. `#eeeeee`).
+    ///
+    /// Only applicable to the `divider` subtype.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+}
+
+/// A poll
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct PollBlock {
+    /// Unique client-side identifier for this poll
+    pub client_id: String,
+    /// The poll question
+    pub question: String,
+    /// Available answers
+    pub answers: Vec<PollAnswer>,
+    /// Poll settings (voting rules, expiration, etc.)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub settings: Option<PollSettings>,
+    /// When the poll was created (human-readable)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    /// When the poll was created (Unix timestamp)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timestamp: Option<i64>,
+}
+
 /// Inline formatting for text blocks
-#[derive(Debug, Clone, Serialize, Deserialize)]
+///
+/// Positions count Unicode code points, not bytes, so an offset from
+/// [`str::find`] only works for ASCII text. Convert it with
+/// `text[..offset].chars().count()`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct InlineFormat {
     /// Start position in the text (inclusive)
     pub start: usize,
@@ -275,7 +325,8 @@ pub struct InlineFormat {
 }
 
 /// Reference to a blog (for mentions)
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct BlogReference {
     /// Blog UUID
     pub uuid: String,
@@ -288,7 +339,8 @@ pub struct BlogReference {
 }
 
 /// Media object for images, videos, and audio
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct MediaObject {
     /// Media URL (empty string when uploading new media)
     #[serde(default)]
@@ -327,7 +379,8 @@ pub struct MediaObject {
 }
 
 /// Extracted color palette from an image
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct MediaColors {
     /// Primary color (hex without #)
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -350,7 +403,8 @@ pub struct MediaColors {
 ///
 /// Only `Time` has been observed live, as a string. Numbers are accepted for
 /// every field and kept as strings.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct MediaExif {
     /// Timestamp when the photo was taken (Unix timestamp as string)
     #[serde(
@@ -419,47 +473,13 @@ pub struct MediaExif {
 #[non_exhaustive]
 pub enum Attribution {
     /// Attribution to another post
-    Post {
-        /// URL of the source post
-        url: String,
-        /// Post data
-        #[serde(skip_serializing_if = "Option::is_none")]
-        post: Option<AttributionPost>,
-        /// Blog data
-        #[serde(skip_serializing_if = "Option::is_none")]
-        blog: Option<AttributionBlog>,
-    },
+    Post(PostAttribution),
     /// Attribution to a link/website
-    Link {
-        /// URL of the source
-        url: String,
-    },
+    Link(LinkAttribution),
     /// Attribution to a blog
-    Blog {
-        /// Blog data
-        #[serde(skip_serializing_if = "Option::is_none")]
-        blog: Option<AttributionBlog>,
-        /// URL of the blog.
-        ///
-        /// Present in the spec's worked example but absent from its own
-        /// property table, so presence is not guaranteed.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        url: Option<String>,
-    },
+    Blog(BlogAttribution),
     /// Attribution to an app
-    App {
-        /// URL of the app
-        url: String,
-        /// App name
-        #[serde(skip_serializing_if = "Option::is_none")]
-        app_name: Option<String>,
-        /// App display text
-        #[serde(skip_serializing_if = "Option::is_none")]
-        display_text: Option<String>,
-        /// App logo (boxed to reduce enum size)
-        #[serde(skip_serializing_if = "Option::is_none")]
-        logo: Option<Box<MediaObject>>,
-    },
+    App(AppAttribution),
     /// Catch-all preserving the original JSON of unrecognized attribution types.
     /// Prevents deserialization failures when the API introduces new types and
     /// round-trips the captured value unchanged on serialization.
@@ -467,8 +487,63 @@ pub enum Attribution {
     Unknown(serde_json::Value),
 }
 
+/// Attribution to another post
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct PostAttribution {
+    /// URL of the source post
+    pub url: String,
+    /// Post data
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub post: Option<AttributionPost>,
+    /// Blog data
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blog: Option<AttributionBlog>,
+}
+
+/// Attribution to a link or website
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct LinkAttribution {
+    /// URL of the source
+    pub url: String,
+}
+
+/// Attribution to a blog
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct BlogAttribution {
+    /// Blog data
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blog: Option<AttributionBlog>,
+    /// URL of the blog.
+    ///
+    /// Present in the spec's worked example but absent from its own
+    /// property table, so presence is not guaranteed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+/// Attribution to an app
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct AppAttribution {
+    /// URL of the app
+    pub url: String,
+    /// App name
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app_name: Option<String>,
+    /// App display text
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub display_text: Option<String>,
+    /// App logo (boxed to reduce enum size)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub logo: Option<Box<MediaObject>>,
+}
+
 /// Post data for attribution
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct AttributionPost {
     /// Post ID
     #[serde(
@@ -480,7 +555,8 @@ pub struct AttributionPost {
 }
 
 /// Blog data for attribution
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct AttributionBlog {
     /// Blog UUID
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -494,7 +570,8 @@ pub struct AttributionBlog {
 }
 
 /// Audio metadata from external providers
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct AudioMetadata {
     /// Track ID from the provider
     #[serde(
@@ -506,7 +583,8 @@ pub struct AudioMetadata {
 }
 
 /// Video metadata from external providers
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct VideoMetadata {
     /// Video ID from the provider
     #[serde(
@@ -518,7 +596,8 @@ pub struct VideoMetadata {
 }
 
 /// Embed iframe configuration for video embeds
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct EmbedIframe {
     /// URL for the iframe src
     pub url: String,
@@ -549,7 +628,8 @@ pub enum PaywallSubtype {
 }
 
 /// A single answer option in a poll
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PollAnswer {
     /// Unique client-side identifier for this answer
     pub client_id: String,
@@ -558,7 +638,8 @@ pub struct PollAnswer {
 }
 
 /// Settings controlling poll behavior
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PollSettings {
     /// Whether voters can select multiple answers
     #[serde(default)]
@@ -585,26 +666,11 @@ pub struct PollSettings {
 #[non_exhaustive]
 pub enum LayoutBlock {
     /// Rows layout - arrange blocks in rows
-    Rows {
-        /// Display configuration
-        display: Vec<DisplayBlock>,
-        /// Index after which to truncate (for "read more" functionality).
-        ///
-        /// Per the NPF spec this may be `-1` when the read-more should come
-        /// before all blocks, so it is signed rather than `usize`.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        truncate_after: Option<i64>,
-    },
+    Rows(RowsLayout),
     /// Ask layout - for ask/answer posts
-    Ask {
-        /// Content block indices that form the ask
-        blocks: Vec<usize>,
-        /// Attribution for who sent the ask
-        #[serde(skip_serializing_if = "Option::is_none")]
-        attribution: Option<AskAttribution>,
-    },
-    /// Condensed layout - deprecated, replaced by [`LayoutBlock::Rows`]'s
-    /// `truncate_after`.
+    Ask(AskLayout),
+    /// Condensed layout - deprecated, replaced by
+    /// [`RowsLayout::truncate_after`].
     ///
     /// Per the NPF spec, a post created with this layout has it ignored by
     /// the backend; it's modeled here only so existing posts that still carry
@@ -612,14 +678,7 @@ pub enum LayoutBlock {
     /// and `blocks` are mutually exclusive in the spec's own docs (one implies
     /// the other is absent), but both are `Option` here to tolerate whatever
     /// shape the API actually returns.
-    Condensed {
-        /// Index after which to truncate.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        truncate_after: Option<i64>,
-        /// Content block indices covered by this layout, sequential from 0.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        blocks: Option<Vec<usize>>,
-    },
+    Condensed(CondensedLayout),
     /// Catch-all preserving the original JSON of unrecognized layout types.
     /// Prevents deserialization failures when the API introduces new types and
     /// round-trips the captured value unchanged on serialization.
@@ -627,8 +686,46 @@ pub enum LayoutBlock {
     Unknown(serde_json::Value),
 }
 
+/// Arranges blocks in rows
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct RowsLayout {
+    /// Display configuration
+    pub display: Vec<DisplayBlock>,
+    /// Index after which to truncate (for "read more" functionality).
+    ///
+    /// Per the NPF spec this may be `-1` when the read-more should come
+    /// before all blocks, so it is signed rather than `usize`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub truncate_after: Option<i64>,
+}
+
+/// Marks the blocks that form the question of an ask
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct AskLayout {
+    /// Content block indices that form the ask
+    pub blocks: Vec<usize>,
+    /// Attribution for who sent the ask
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attribution: Option<AskAttribution>,
+}
+
+/// Condensed layout, deprecated in favor of [`RowsLayout::truncate_after`]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct CondensedLayout {
+    /// Index after which to truncate.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub truncate_after: Option<i64>,
+    /// Content block indices covered by this layout, sequential from 0.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blocks: Option<Vec<usize>>,
+}
+
 /// Display block within a layout
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct DisplayBlock {
     /// Indices of the content blocks to display in this row
     pub blocks: Vec<usize>,
@@ -638,7 +735,8 @@ pub struct DisplayBlock {
 }
 
 /// Display mode for blocks in a row
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct DisplayMode {
     /// Mode type (weighted, carousel)
     #[serde(rename = "type")]
@@ -646,7 +744,8 @@ pub struct DisplayMode {
 }
 
 /// Attribution for ask layouts
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct AskAttribution {
     /// Type of attribution (blog or anonymous)
     #[serde(rename = "type")]
@@ -662,69 +761,27 @@ pub struct AskAttribution {
 impl ContentBlock {
     /// Creates a simple text content block
     pub fn text(text: impl Into<String>) -> Self {
-        ContentBlock::Text {
-            text: text.into(),
-            subtype: None,
-            formatting: None,
-            indent_level: None,
-        }
+        TextBlock::new(text).into()
     }
 
     /// Creates a post heading, a text block with the `heading1` subtype
     pub fn heading(text: impl Into<String>) -> Self {
-        ContentBlock::Text {
-            text: text.into(),
-            subtype: Some("heading1".to_string()),
-            formatting: None,
-            indent_level: None,
-        }
+        TextBlock::new(text).subtype("heading1").into()
     }
 
     /// Creates a section subheading, a text block with the `heading2` subtype
     pub fn subheading(text: impl Into<String>) -> Self {
-        ContentBlock::Text {
-            text: text.into(),
-            subtype: Some("heading2".to_string()),
-            formatting: None,
-            indent_level: None,
-        }
+        TextBlock::new(text).subtype("heading2").into()
     }
 
     /// Creates a link content block
     pub fn link(url: impl Into<String>) -> Self {
-        ContentBlock::Link {
-            url: url.into(),
-            title: None,
-            description: None,
-            poster: None,
-            author: None,
-            site_name: None,
-        }
+        LinkBlock::new(url).into()
     }
 
     /// Creates an image content block from a URL
     pub fn image(url: impl Into<String>) -> Self {
-        ContentBlock::Image {
-            media: vec![MediaObject {
-                url: url.into(),
-                media_type: None,
-                media_key: None,
-                identifier: None,
-                width: None,
-                height: None,
-                original_dimensions_missing: None,
-                cropped: None,
-                has_original_dimensions: None,
-                colors: None,
-            }],
-            alt_text: None,
-            caption: None,
-            attribution: None,
-            colors: None,
-            feedback_token: None,
-            poster: None,
-            exif: None,
-        }
+        ImageBlock::new(MediaObject::new(url)).into()
     }
 
     /// Creates an audio content block from a URL, for external providers.
@@ -735,19 +792,7 @@ impl ContentBlock {
     /// build against. Use `"tumblr"` for native audio, or the name of a
     /// trusted third-party provider (Spotify, SoundCloud, Bandcamp, etc.).
     pub fn audio(url: impl Into<String>, provider: impl Into<String>) -> Self {
-        ContentBlock::Audio {
-            media: None,
-            url: Some(url.into()),
-            provider: Some(provider.into()),
-            artist: None,
-            album: None,
-            title: None,
-            embed_html: None,
-            embed_url: None,
-            poster: None,
-            attribution: None,
-            metadata: None,
-        }
+        AudioBlock::external(url, provider).into()
     }
 
     /// Creates a video content block from a URL, for external providers.
@@ -757,18 +802,464 @@ impl ContentBlock {
     /// Tumblr video. To upload a video, use
     /// [`add_video`](crate::handlers::posts::CreatePostBuilder::add_video).
     pub fn video(url: impl Into<String>, provider: impl Into<String>) -> Self {
-        ContentBlock::Video {
-            media: None,
+        VideoBlock::external(url, provider).into()
+    }
+}
+
+impl TextBlock {
+    /// Creates a text block
+    pub fn new(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            ..Self::default()
+        }
+    }
+
+    /// Sets the subtype, such as `"quote"` or `"ordered-list-item"`
+    #[must_use]
+    pub fn subtype(mut self, subtype: impl Into<String>) -> Self {
+        self.subtype = Some(subtype.into());
+        self
+    }
+
+    /// Sets the inline formatting
+    #[must_use]
+    pub fn formatting(mut self, formatting: Vec<InlineFormat>) -> Self {
+        self.formatting = Some(formatting);
+        self
+    }
+
+    /// Sets the indentation level of a list item or indented text, from 0 to 7
+    #[must_use]
+    pub fn indent_level(mut self, indent_level: u8) -> Self {
+        self.indent_level = Some(indent_level);
+        self
+    }
+}
+
+impl ImageBlock {
+    /// Creates an image block
+    pub fn new(media: MediaObject) -> Self {
+        Self {
+            media: vec![media],
+            ..Self::default()
+        }
+    }
+
+    /// Sets the alt text
+    #[must_use]
+    pub fn alt_text(mut self, alt_text: impl Into<String>) -> Self {
+        self.alt_text = Some(alt_text.into());
+        self
+    }
+
+    /// Sets the caption
+    #[must_use]
+    pub fn caption(mut self, caption: impl Into<String>) -> Self {
+        self.caption = Some(caption.into());
+        self
+    }
+
+    /// Sets the attribution for the source
+    #[must_use]
+    pub fn attribution(mut self, attribution: impl Into<Attribution>) -> Self {
+        self.attribution = Some(attribution.into());
+        self
+    }
+
+    /// Sets the identifier of the GIF search result the image came from
+    #[must_use]
+    pub fn feedback_token(mut self, feedback_token: impl Into<String>) -> Self {
+        self.feedback_token = Some(feedback_token.into());
+        self
+    }
+}
+
+impl LinkBlock {
+    /// Creates a link block
+    pub fn new(url: impl Into<String>) -> Self {
+        Self {
+            url: url.into(),
+            ..Self::default()
+        }
+    }
+
+    /// Sets the title
+    #[must_use]
+    pub fn title(mut self, title: impl Into<String>) -> Self {
+        self.title = Some(title.into());
+        self
+    }
+
+    /// Sets the description
+    #[must_use]
+    pub fn description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// Sets the author of the linked content
+    #[must_use]
+    pub fn author(mut self, author: impl Into<String>) -> Self {
+        self.author = Some(author.into());
+        self
+    }
+
+    /// Sets the name of the linked site
+    #[must_use]
+    pub fn site_name(mut self, site_name: impl Into<String>) -> Self {
+        self.site_name = Some(site_name.into());
+        self
+    }
+
+    /// Sets the poster or thumbnail images
+    #[must_use]
+    pub fn poster(mut self, poster: Vec<MediaObject>) -> Self {
+        self.poster = Some(poster);
+        self
+    }
+}
+
+impl AudioBlock {
+    /// Creates audio hosted by Tumblr, including an upload
+    pub fn native(media: MediaObject) -> Self {
+        Self {
+            media: Some(Box::new(media)),
+            provider: Some("tumblr".to_string()),
+            ..Self::default()
+        }
+    }
+
+    /// Creates audio hosted by an external provider, such as `"spotify"`
+    pub fn external(url: impl Into<String>, provider: impl Into<String>) -> Self {
+        Self {
             url: Some(url.into()),
             provider: Some(provider.into()),
-            embed_html: None,
-            embed_iframe: None,
-            embed_url: None,
-            poster: None,
-            attribution: None,
-            can_autoplay_on_cellular: None,
-            duration: None,
-            metadata: None,
+            ..Self::default()
+        }
+    }
+
+    /// Sets the track title
+    #[must_use]
+    pub fn title(mut self, title: impl Into<String>) -> Self {
+        self.title = Some(title.into());
+        self
+    }
+
+    /// Sets the artist name
+    #[must_use]
+    pub fn artist(mut self, artist: impl Into<String>) -> Self {
+        self.artist = Some(artist.into());
+        self
+    }
+
+    /// Sets the album name
+    #[must_use]
+    pub fn album(mut self, album: impl Into<String>) -> Self {
+        self.album = Some(album.into());
+        self
+    }
+
+    /// Sets the poster or thumbnail images
+    #[must_use]
+    pub fn poster(mut self, poster: Vec<MediaObject>) -> Self {
+        self.poster = Some(poster);
+        self
+    }
+
+    /// Sets the attribution for the source
+    #[must_use]
+    pub fn attribution(mut self, attribution: impl Into<Attribution>) -> Self {
+        self.attribution = Some(attribution.into());
+        self
+    }
+}
+
+impl VideoBlock {
+    /// Creates a video hosted by Tumblr, including an upload
+    pub fn native(media: MediaObject) -> Self {
+        Self {
+            media: Some(Box::new(media)),
+            provider: Some("tumblr".to_string()),
+            ..Self::default()
+        }
+    }
+
+    /// Creates a video hosted by an external provider, such as `"youtube"`
+    pub fn external(url: impl Into<String>, provider: impl Into<String>) -> Self {
+        Self {
+            url: Some(url.into()),
+            provider: Some(provider.into()),
+            ..Self::default()
+        }
+    }
+
+    /// Sets the poster or thumbnail images
+    #[must_use]
+    pub fn poster(mut self, poster: Vec<MediaObject>) -> Self {
+        self.poster = Some(poster);
+        self
+    }
+
+    /// Sets the attribution for the source
+    #[must_use]
+    pub fn attribution(mut self, attribution: impl Into<Attribution>) -> Self {
+        self.attribution = Some(attribution.into());
+        self
+    }
+}
+
+impl PaywallBlock {
+    /// Creates a paywall block
+    pub fn new(subtype: PaywallSubtype) -> Self {
+        Self {
+            subtype: Some(subtype),
+            ..Self::default()
+        }
+    }
+}
+
+impl PollBlock {
+    /// Creates a poll, given an identifier of your choosing, a question and its answers
+    pub fn new(
+        client_id: impl Into<String>,
+        question: impl Into<String>,
+        answers: Vec<PollAnswer>,
+    ) -> Self {
+        Self {
+            client_id: client_id.into(),
+            question: question.into(),
+            answers,
+            ..Self::default()
+        }
+    }
+
+    /// Sets the voting rules and expiration
+    #[must_use]
+    pub fn settings(mut self, settings: PollSettings) -> Self {
+        self.settings = Some(settings);
+        self
+    }
+}
+
+impl PollAnswer {
+    /// Creates an answer, given an identifier of your choosing and its text
+    pub fn new(client_id: impl Into<String>, answer_text: impl Into<String>) -> Self {
+        Self {
+            client_id: client_id.into(),
+            answer_text: answer_text.into(),
+        }
+    }
+}
+
+impl InlineFormat {
+    /// Creates formatting that needs only a type, such as `"bold"` or `"italic"`
+    pub fn new(range: Range<usize>, format_type: impl Into<String>) -> Self {
+        Self {
+            start: range.start,
+            end: range.end,
+            format_type: format_type.into(),
+            ..Self::default()
+        }
+    }
+
+    /// Links the text to a URL
+    pub fn link(range: Range<usize>, url: impl Into<String>) -> Self {
+        Self {
+            url: Some(url.into()),
+            ..Self::new(range, "link")
+        }
+    }
+
+    /// Turns the text into a mention of a blog
+    pub fn mention(range: Range<usize>, blog: BlogReference) -> Self {
+        Self {
+            blog: Some(blog),
+            ..Self::new(range, "mention")
+        }
+    }
+
+    /// Colors the text, given a hex color such as `"#ff492f"`
+    pub fn color(range: Range<usize>, hex: impl Into<String>) -> Self {
+        Self {
+            hex: Some(hex.into()),
+            ..Self::new(range, "color")
+        }
+    }
+}
+
+impl BlogReference {
+    /// Creates a reference to the blog with the given UUID
+    pub fn new(uuid: impl Into<String>) -> Self {
+        Self {
+            uuid: uuid.into(),
+            ..Self::default()
+        }
+    }
+}
+
+impl MediaObject {
+    /// Creates a reference to existing media
+    pub fn new(url: impl Into<String>) -> Self {
+        Self {
+            url: url.into(),
+            ..Self::default()
+        }
+    }
+
+    /// Creates a reference to media uploaded with the same request
+    ///
+    /// `identifier` is the one given to
+    /// [`media_source`](crate::handlers::posts::CreatePostBuilder::media_source).
+    pub fn upload(identifier: impl Into<String>) -> Self {
+        Self {
+            identifier: Some(identifier.into()),
+            ..Self::default()
+        }
+    }
+
+    /// Sets the MIME type
+    #[must_use]
+    pub fn media_type(mut self, media_type: impl Into<String>) -> Self {
+        self.media_type = Some(media_type.into());
+        self
+    }
+
+    /// Sets the width and height in pixels
+    #[must_use]
+    pub fn dimensions(mut self, width: u32, height: u32) -> Self {
+        self.width = Some(width);
+        self.height = Some(height);
+        self
+    }
+}
+
+impl PostAttribution {
+    /// Creates an attribution to the post at the given URL
+    pub fn new(url: impl Into<String>) -> Self {
+        Self {
+            url: url.into(),
+            ..Self::default()
+        }
+    }
+
+    /// Sets the attributed post
+    #[must_use]
+    pub fn post(mut self, post: AttributionPost) -> Self {
+        self.post = Some(post);
+        self
+    }
+
+    /// Sets the attributed post's blog
+    #[must_use]
+    pub fn blog(mut self, blog: AttributionBlog) -> Self {
+        self.blog = Some(blog);
+        self
+    }
+}
+
+impl LinkAttribution {
+    /// Creates an attribution to the given URL
+    pub fn new(url: impl Into<String>) -> Self {
+        Self { url: url.into() }
+    }
+}
+
+impl BlogAttribution {
+    /// Creates an attribution to a blog
+    pub fn new(blog: AttributionBlog) -> Self {
+        Self {
+            blog: Some(blog),
+            ..Self::default()
+        }
+    }
+}
+
+impl AppAttribution {
+    /// Creates an attribution to the app at the given URL
+    pub fn new(url: impl Into<String>) -> Self {
+        Self {
+            url: url.into(),
+            ..Self::default()
+        }
+    }
+}
+
+impl AttributionPost {
+    /// Creates a reference to the post with the given ID
+    pub fn new(id: impl Into<String>) -> Self {
+        Self {
+            id: Some(id.into()),
+        }
+    }
+}
+
+impl RowsLayout {
+    /// Creates a layout from its rows
+    pub fn new(display: Vec<DisplayBlock>) -> Self {
+        Self {
+            display,
+            ..Self::default()
+        }
+    }
+
+    /// Puts a "read more" after the block with this index, or before all blocks if it is -1
+    #[must_use]
+    pub fn truncate_after(mut self, truncate_after: i64) -> Self {
+        self.truncate_after = Some(truncate_after);
+        self
+    }
+}
+
+impl DisplayBlock {
+    /// Creates a row from the indices of its blocks
+    pub fn new(blocks: Vec<usize>) -> Self {
+        Self {
+            blocks,
+            ..Self::default()
+        }
+    }
+
+    /// Sets how the row is displayed
+    #[must_use]
+    pub fn mode(mut self, mode: DisplayMode) -> Self {
+        self.mode = Some(mode);
+        self
+    }
+}
+
+impl DisplayMode {
+    /// Creates a display mode, either `"weighted"` or `"carousel"`
+    pub fn new(mode_type: impl Into<String>) -> Self {
+        Self {
+            mode_type: mode_type.into(),
+        }
+    }
+}
+
+impl AskLayout {
+    /// Creates a layout from the indices of the blocks that form the question
+    pub fn new(blocks: Vec<usize>) -> Self {
+        Self {
+            blocks,
+            ..Self::default()
+        }
+    }
+
+    /// Sets who asked
+    #[must_use]
+    pub fn attribution(mut self, attribution: AskAttribution) -> Self {
+        self.attribution = Some(attribution);
+        self
+    }
+}
+
+impl AskAttribution {
+    /// Creates an attribution of type `"blog"` or `"anonymous"`
+    pub fn new(attribution_type: impl Into<String>) -> Self {
+        Self {
+            attribution_type: attribution_type.into(),
+            ..Self::default()
         }
     }
 }
@@ -794,80 +1285,13 @@ impl<'de> Deserialize<'de> for ContentBlock {
         #[derive(Deserialize)]
         #[serde(tag = "type", rename_all = "lowercase")]
         enum Tagged {
-            Text {
-                text: String,
-                subtype: Option<String>,
-                formatting: Option<Vec<InlineFormat>>,
-                indent_level: Option<u8>,
-            },
-            Image {
-                media: Vec<MediaObject>,
-                alt_text: Option<String>,
-                caption: Option<String>,
-                #[serde(default, deserialize_with = "deserialize_attribution")]
-                attribution: Option<Attribution>,
-                colors: Option<std::collections::HashMap<String, String>>,
-                feedback_token: Option<String>,
-                #[serde(default, deserialize_with = "deserialize_media_object_lenient")]
-                poster: Option<Box<MediaObject>>,
-                #[serde(default, deserialize_with = "crate::empty_object_as_none")]
-                exif: Option<Box<MediaExif>>,
-            },
-            Link {
-                url: String,
-                title: Option<String>,
-                description: Option<String>,
-                poster: Option<Vec<MediaObject>>,
-                author: Option<String>,
-                site_name: Option<String>,
-            },
-            Audio {
-                media: Option<Box<MediaObject>>,
-                url: Option<String>,
-                provider: Option<String>,
-                artist: Option<String>,
-                album: Option<String>,
-                title: Option<String>,
-                #[serde(default, deserialize_with = "deserialize_string_or_false")]
-                embed_html: Option<String>,
-                embed_url: Option<String>,
-                poster: Option<Vec<MediaObject>>,
-                #[serde(default, deserialize_with = "deserialize_attribution")]
-                attribution: Option<Attribution>,
-                metadata: Option<AudioMetadata>,
-            },
-            Video {
-                #[serde(default, deserialize_with = "deserialize_media_object_lenient")]
-                media: Option<Box<MediaObject>>,
-                url: Option<String>,
-                provider: Option<String>,
-                #[serde(default, deserialize_with = "deserialize_string_or_false")]
-                embed_html: Option<String>,
-                embed_iframe: Option<EmbedIframe>,
-                embed_url: Option<String>,
-                poster: Option<Vec<MediaObject>>,
-                #[serde(default, deserialize_with = "deserialize_attribution")]
-                attribution: Option<Attribution>,
-                can_autoplay_on_cellular: Option<bool>,
-                duration: Option<f64>,
-                metadata: Option<VideoMetadata>,
-            },
-            Paywall {
-                subtype: Option<PaywallSubtype>,
-                url: Option<String>,
-                text: Option<String>,
-                is_visible: Option<bool>,
-                title: Option<String>,
-                color: Option<String>,
-            },
-            Poll {
-                client_id: String,
-                question: String,
-                answers: Vec<PollAnswer>,
-                settings: Option<PollSettings>,
-                created_at: Option<String>,
-                timestamp: Option<i64>,
-            },
+            Text(TextBlock),
+            Image(ImageBlock),
+            Link(LinkBlock),
+            Audio(AudioBlock),
+            Video(VideoBlock),
+            Paywall(PaywallBlock),
+            Poll(PollBlock),
             #[serde(other)]
             Unknown,
         }
@@ -876,133 +1300,57 @@ impl<'de> Deserialize<'de> for ContentBlock {
         let tagged: Tagged =
             serde_json::from_value(value.clone()).map_err(serde::de::Error::custom)?;
         Ok(match tagged {
-            Tagged::Text {
-                text,
-                subtype,
-                formatting,
-                indent_level,
-            } => ContentBlock::Text {
-                text,
-                subtype,
-                formatting,
-                indent_level,
-            },
-            Tagged::Image {
-                media,
-                alt_text,
-                caption,
-                attribution,
-                colors,
-                feedback_token,
-                poster,
-                exif,
-            } => ContentBlock::Image {
-                media,
-                alt_text,
-                caption,
-                attribution,
-                colors,
-                feedback_token,
-                poster,
-                exif,
-            },
-            Tagged::Link {
-                url,
-                title,
-                description,
-                poster,
-                author,
-                site_name,
-            } => ContentBlock::Link {
-                url,
-                title,
-                description,
-                poster,
-                author,
-                site_name,
-            },
-            Tagged::Audio {
-                media,
-                url,
-                provider,
-                artist,
-                album,
-                title,
-                embed_html,
-                embed_url,
-                poster,
-                attribution,
-                metadata,
-            } => ContentBlock::Audio {
-                media,
-                url,
-                provider,
-                artist,
-                album,
-                title,
-                embed_html,
-                embed_url,
-                poster,
-                attribution,
-                metadata,
-            },
-            Tagged::Video {
-                media,
-                url,
-                provider,
-                embed_html,
-                embed_iframe,
-                embed_url,
-                poster,
-                attribution,
-                can_autoplay_on_cellular,
-                duration,
-                metadata,
-            } => ContentBlock::Video {
-                media,
-                url,
-                provider,
-                embed_html,
-                embed_iframe,
-                embed_url,
-                poster,
-                attribution,
-                can_autoplay_on_cellular,
-                duration,
-                metadata,
-            },
-            Tagged::Paywall {
-                subtype,
-                url,
-                text,
-                is_visible,
-                title,
-                color,
-            } => ContentBlock::Paywall {
-                subtype,
-                url,
-                text,
-                is_visible,
-                title,
-                color,
-            },
-            Tagged::Poll {
-                client_id,
-                question,
-                answers,
-                settings,
-                created_at,
-                timestamp,
-            } => ContentBlock::Poll {
-                client_id,
-                question,
-                answers,
-                settings,
-                created_at,
-                timestamp,
-            },
-            Tagged::Unknown => ContentBlock::Unknown(value),
+            Tagged::Text(inner) => Self::Text(inner),
+            Tagged::Image(inner) => Self::Image(inner),
+            Tagged::Link(inner) => Self::Link(inner),
+            Tagged::Audio(inner) => Self::Audio(inner),
+            Tagged::Video(inner) => Self::Video(inner),
+            Tagged::Paywall(inner) => Self::Paywall(inner),
+            Tagged::Poll(inner) => Self::Poll(inner),
+            Tagged::Unknown => Self::Unknown(value),
         })
+    }
+}
+
+impl From<TextBlock> for ContentBlock {
+    fn from(value: TextBlock) -> Self {
+        Self::Text(value)
+    }
+}
+
+impl From<ImageBlock> for ContentBlock {
+    fn from(value: ImageBlock) -> Self {
+        Self::Image(value)
+    }
+}
+
+impl From<LinkBlock> for ContentBlock {
+    fn from(value: LinkBlock) -> Self {
+        Self::Link(value)
+    }
+}
+
+impl From<AudioBlock> for ContentBlock {
+    fn from(value: AudioBlock) -> Self {
+        Self::Audio(value)
+    }
+}
+
+impl From<VideoBlock> for ContentBlock {
+    fn from(value: VideoBlock) -> Self {
+        Self::Video(value)
+    }
+}
+
+impl From<PaywallBlock> for ContentBlock {
+    fn from(value: PaywallBlock) -> Self {
+        Self::Paywall(value)
+    }
+}
+
+impl From<PollBlock> for ContentBlock {
+    fn from(value: PollBlock) -> Self {
+        Self::Poll(value)
     }
 }
 
@@ -1016,24 +1364,10 @@ impl<'de> Deserialize<'de> for Attribution {
         #[derive(Deserialize)]
         #[serde(tag = "type", rename_all = "lowercase")]
         enum Tagged {
-            Post {
-                url: String,
-                post: Option<AttributionPost>,
-                blog: Option<AttributionBlog>,
-            },
-            Link {
-                url: String,
-            },
-            Blog {
-                blog: Option<AttributionBlog>,
-                url: Option<String>,
-            },
-            App {
-                url: String,
-                app_name: Option<String>,
-                display_text: Option<String>,
-                logo: Option<Box<MediaObject>>,
-            },
+            Post(PostAttribution),
+            Link(LinkAttribution),
+            Blog(BlogAttribution),
+            App(AppAttribution),
             #[serde(other)]
             Unknown,
         }
@@ -1042,22 +1376,36 @@ impl<'de> Deserialize<'de> for Attribution {
         let tagged: Tagged =
             serde_json::from_value(value.clone()).map_err(serde::de::Error::custom)?;
         Ok(match tagged {
-            Tagged::Post { url, post, blog } => Attribution::Post { url, post, blog },
-            Tagged::Link { url } => Attribution::Link { url },
-            Tagged::Blog { blog, url } => Attribution::Blog { blog, url },
-            Tagged::App {
-                url,
-                app_name,
-                display_text,
-                logo,
-            } => Attribution::App {
-                url,
-                app_name,
-                display_text,
-                logo,
-            },
-            Tagged::Unknown => Attribution::Unknown(value),
+            Tagged::Post(inner) => Self::Post(inner),
+            Tagged::Link(inner) => Self::Link(inner),
+            Tagged::Blog(inner) => Self::Blog(inner),
+            Tagged::App(inner) => Self::App(inner),
+            Tagged::Unknown => Self::Unknown(value),
         })
+    }
+}
+
+impl From<PostAttribution> for Attribution {
+    fn from(value: PostAttribution) -> Self {
+        Self::Post(value)
+    }
+}
+
+impl From<LinkAttribution> for Attribution {
+    fn from(value: LinkAttribution) -> Self {
+        Self::Link(value)
+    }
+}
+
+impl From<BlogAttribution> for Attribution {
+    fn from(value: BlogAttribution) -> Self {
+        Self::Blog(value)
+    }
+}
+
+impl From<AppAttribution> for Attribution {
+    fn from(value: AppAttribution) -> Self {
+        Self::App(value)
     }
 }
 
@@ -1071,18 +1419,9 @@ impl<'de> Deserialize<'de> for LayoutBlock {
         #[derive(Deserialize)]
         #[serde(tag = "type", rename_all = "lowercase")]
         enum Tagged {
-            Rows {
-                display: Vec<DisplayBlock>,
-                truncate_after: Option<i64>,
-            },
-            Ask {
-                blocks: Vec<usize>,
-                attribution: Option<AskAttribution>,
-            },
-            Condensed {
-                truncate_after: Option<i64>,
-                blocks: Option<Vec<usize>>,
-            },
+            Rows(RowsLayout),
+            Ask(AskLayout),
+            Condensed(CondensedLayout),
             #[serde(other)]
             Unknown,
         }
@@ -1091,29 +1430,29 @@ impl<'de> Deserialize<'de> for LayoutBlock {
         let tagged: Tagged =
             serde_json::from_value(value.clone()).map_err(serde::de::Error::custom)?;
         Ok(match tagged {
-            Tagged::Rows {
-                display,
-                truncate_after,
-            } => LayoutBlock::Rows {
-                display,
-                truncate_after,
-            },
-            Tagged::Ask {
-                blocks,
-                attribution,
-            } => LayoutBlock::Ask {
-                blocks,
-                attribution,
-            },
-            Tagged::Condensed {
-                truncate_after,
-                blocks,
-            } => LayoutBlock::Condensed {
-                truncate_after,
-                blocks,
-            },
-            Tagged::Unknown => LayoutBlock::Unknown(value),
+            Tagged::Rows(inner) => Self::Rows(inner),
+            Tagged::Ask(inner) => Self::Ask(inner),
+            Tagged::Condensed(inner) => Self::Condensed(inner),
+            Tagged::Unknown => Self::Unknown(value),
         })
+    }
+}
+
+impl From<RowsLayout> for LayoutBlock {
+    fn from(value: RowsLayout) -> Self {
+        Self::Rows(value)
+    }
+}
+
+impl From<AskLayout> for LayoutBlock {
+    fn from(value: AskLayout) -> Self {
+        Self::Ask(value)
+    }
+}
+
+impl From<CondensedLayout> for LayoutBlock {
+    fn from(value: CondensedLayout) -> Self {
+        Self::Condensed(value)
     }
 }
 
@@ -1217,7 +1556,7 @@ mod tests {
     fn test_text_block_creation() {
         let block = ContentBlock::text("Hello, world!");
         match block {
-            ContentBlock::Text { text, .. } => {
+            ContentBlock::Text(TextBlock { text, .. }) => {
                 assert_eq!(text, "Hello, world!");
             }
             _ => panic!("Expected text block"),
@@ -1231,7 +1570,7 @@ mod tests {
             (ContentBlock::subheading("Title"), "heading2"),
         ] {
             match block {
-                ContentBlock::Text { text, subtype, .. } => {
+                ContentBlock::Text(TextBlock { text, subtype, .. }) => {
                     assert_eq!(text, "Title");
                     assert_eq!(subtype.as_deref(), Some(expected));
                 }
@@ -1244,7 +1583,7 @@ mod tests {
     fn test_link_block_creation() {
         let block = ContentBlock::link("https://example.com");
         match block {
-            ContentBlock::Link { url, .. } => {
+            ContentBlock::Link(LinkBlock { url, .. }) => {
                 assert_eq!(url, "https://example.com");
             }
             _ => panic!("Expected link block"),
@@ -1255,7 +1594,7 @@ mod tests {
     fn test_image_block_creation() {
         let block = ContentBlock::image("https://example.com/image.jpg");
         match block {
-            ContentBlock::Image { media, .. } => {
+            ContentBlock::Image(ImageBlock { media, .. }) => {
                 assert_eq!(media.len(), 1);
                 assert_eq!(media[0].url, "https://example.com/image.jpg");
             }
@@ -1267,12 +1606,12 @@ mod tests {
     fn test_audio_block_creation() {
         let block = ContentBlock::audio("https://spotify.com/track/123", "spotify");
         match block {
-            ContentBlock::Audio {
+            ContentBlock::Audio(AudioBlock {
                 url,
                 media,
                 provider,
                 ..
-            } => {
+            }) => {
                 assert_eq!(url, Some("https://spotify.com/track/123".to_string()));
                 assert!(media.is_none());
                 assert_eq!(provider, Some("spotify".to_string()));
@@ -1296,30 +1635,9 @@ mod tests {
 
     #[test]
     fn test_video_media_serializes_as_single_object() {
-        let block = ContentBlock::Video {
-            media: Some(Box::new(MediaObject {
-                url: String::new(),
-                media_type: Some("video/mp4".to_string()),
-                media_key: None,
-                identifier: Some("video-1".to_string()),
-                width: None,
-                height: None,
-                original_dimensions_missing: None,
-                cropped: None,
-                has_original_dimensions: None,
-                colors: None,
-            })),
-            url: None,
-            provider: Some("tumblr".to_string()),
-            embed_html: None,
-            embed_iframe: None,
-            embed_url: None,
-            poster: None,
-            attribution: None,
-            can_autoplay_on_cellular: None,
-            duration: None,
-            metadata: None,
-        };
+        let block = ContentBlock::from(VideoBlock::native(
+            MediaObject::upload("video-1").media_type("video/mp4"),
+        ));
 
         let value = serde_json::to_value(&block).unwrap();
         assert!(value["media"].is_object());
@@ -1334,7 +1652,7 @@ mod tests {
         });
         let block: ContentBlock = serde_json::from_value(json).unwrap();
         match block {
-            ContentBlock::Video { media, .. } => {
+            ContentBlock::Video(VideoBlock { media, .. }) => {
                 let media = media.expect("expected media object");
                 assert_eq!(media.url, "https://example.com/video.mp4");
             }
@@ -1344,9 +1662,9 @@ mod tests {
 
     #[test]
     fn test_attribution_serialization() {
-        let attr = Attribution::Link {
+        let attr = Attribution::Link(LinkAttribution {
             url: "https://source.com".to_string(),
-        };
+        });
         let json = serde_json::to_string(&attr).unwrap();
         assert!(json.contains("\"type\":\"link\""));
         assert!(json.contains("\"url\":\"https://source.com\""));
@@ -1390,14 +1708,14 @@ mod tests {
 
         let block: ContentBlock = serde_json::from_value(json).unwrap();
         match block {
-            ContentBlock::Poll {
+            ContentBlock::Poll(PollBlock {
                 client_id,
                 question,
                 answers,
                 settings,
                 created_at,
                 timestamp,
-            } => {
+            }) => {
                 assert_eq!(client_id, "abc-123");
                 assert_eq!(question, "Favorite color?");
                 assert_eq!(answers.len(), 2);
@@ -1427,12 +1745,12 @@ mod tests {
 
         let block: ContentBlock = serde_json::from_value(json).unwrap();
         match block {
-            ContentBlock::Poll {
+            ContentBlock::Poll(PollBlock {
                 settings,
                 created_at,
                 timestamp,
                 ..
-            } => {
+            }) => {
                 assert!(settings.is_none());
                 assert!(created_at.is_none());
                 assert!(timestamp.is_none());
@@ -1484,9 +1802,13 @@ mod tests {
 
         let blocks: Vec<ContentBlock> = serde_json::from_value(json).unwrap();
         assert_eq!(blocks.len(), 3);
-        assert!(matches!(&blocks[0], ContentBlock::Text { text, .. } if text == "hello"));
+        assert!(
+            matches!(&blocks[0], ContentBlock::Text(TextBlock { text, .. }) if text == "hello")
+        );
         assert!(matches!(blocks[1], ContentBlock::Unknown(_)));
-        assert!(matches!(&blocks[2], ContentBlock::Text { text, .. } if text == "world"));
+        assert!(
+            matches!(&blocks[2], ContentBlock::Text(TextBlock { text, .. }) if text == "world")
+        );
     }
 
     #[test]
@@ -1522,7 +1844,7 @@ mod tests {
 
         let layout: LayoutBlock = serde_json::from_value(json).unwrap();
         match layout {
-            LayoutBlock::Rows { truncate_after, .. } => {
+            LayoutBlock::Rows(RowsLayout { truncate_after, .. }) => {
                 assert_eq!(truncate_after, Some(-1));
             }
             _ => panic!("Expected Rows layout"),
@@ -1539,7 +1861,7 @@ mod tests {
 
         let block: ContentBlock = serde_json::from_value(json).unwrap();
         match block {
-            ContentBlock::Audio { metadata, .. } => {
+            ContentBlock::Audio(AudioBlock { metadata, .. }) => {
                 let metadata = metadata.expect("expected metadata object");
                 assert!(metadata.id.is_none());
             }
@@ -1557,7 +1879,7 @@ mod tests {
 
         let block: ContentBlock = serde_json::from_value(json).unwrap();
         match block {
-            ContentBlock::Video { metadata, .. } => {
+            ContentBlock::Video(VideoBlock { metadata, .. }) => {
                 let metadata = metadata.expect("expected metadata object");
                 assert_eq!(metadata.id, Some("123456789".to_string()));
             }
@@ -1574,7 +1896,7 @@ mod tests {
 
         let block: ContentBlock = serde_json::from_value(json).unwrap();
         match block {
-            ContentBlock::Paywall { subtype, .. } => {
+            ContentBlock::Paywall(PaywallBlock { subtype, .. }) => {
                 assert!(matches!(subtype, Some(PaywallSubtype::Unknown(_))));
             }
             _ => panic!("Expected Paywall block"),
@@ -1592,7 +1914,7 @@ mod tests {
 
         let block: ContentBlock = serde_json::from_value(json.clone()).unwrap();
         match &block {
-            ContentBlock::Text { indent_level, .. } => {
+            ContentBlock::Text(TextBlock { indent_level, .. }) => {
                 assert_eq!(*indent_level, Some(3));
             }
             _ => panic!("Expected Text block"),
@@ -1611,10 +1933,10 @@ mod tests {
 
         let layout: LayoutBlock = serde_json::from_value(json.clone()).unwrap();
         match layout {
-            LayoutBlock::Condensed {
+            LayoutBlock::Condensed(CondensedLayout {
                 truncate_after,
                 blocks,
-            } => {
+            }) => {
                 assert_eq!(truncate_after, Some(2));
                 assert!(blocks.is_none());
             }
@@ -1631,10 +1953,10 @@ mod tests {
 
         let layout: LayoutBlock = serde_json::from_value(json.clone()).unwrap();
         match &layout {
-            LayoutBlock::Condensed {
+            LayoutBlock::Condensed(CondensedLayout {
                 truncate_after,
                 blocks,
-            } => {
+            }) => {
                 assert!(truncate_after.is_none());
                 assert_eq!(blocks, &Some(vec![0, 1, 2]));
             }
@@ -1655,7 +1977,7 @@ mod tests {
 
         let block: ContentBlock = serde_json::from_value(json.clone()).unwrap();
         match &block {
-            ContentBlock::Paywall { title, color, .. } => {
+            ContentBlock::Paywall(PaywallBlock { title, color, .. }) => {
                 assert_eq!(title.as_deref(), Some("Keep reading"));
                 assert_eq!(color.as_deref(), Some("#eeeeee"));
             }
@@ -1677,12 +1999,12 @@ mod tests {
 
         let block: ContentBlock = serde_json::from_value(json).unwrap();
         match block {
-            ContentBlock::Image {
+            ContentBlock::Image(ImageBlock {
                 colors,
                 feedback_token,
                 poster,
                 ..
-            } => {
+            }) => {
                 let colors = colors.expect("expected colors map");
                 assert_eq!(colors.get("c0").map(String::as_str), Some("abcdef"));
                 assert_eq!(colors.get("c1").map(String::as_str), Some("123456"));
@@ -1704,7 +2026,7 @@ mod tests {
 
         let block: ContentBlock = serde_json::from_value(json).unwrap();
         match block {
-            ContentBlock::Image { poster, .. } => {
+            ContentBlock::Image(ImageBlock { poster, .. }) => {
                 let poster = poster.expect("expected poster media object");
                 assert_eq!(poster.url, "https://example.com/poster.jpg");
             }
@@ -1722,7 +2044,7 @@ mod tests {
 
         let attr: Attribution = serde_json::from_value(json.clone()).unwrap();
         match &attr {
-            Attribution::Blog { url, .. } => {
+            Attribution::Blog(BlogAttribution { url, .. }) => {
                 assert_eq!(url.as_deref(), Some("https://randerson.tumblr.com"));
             }
             _ => panic!("Expected Blog attribution"),
@@ -1742,9 +2064,9 @@ mod tests {
 
         let block: ContentBlock = serde_json::from_value(json.clone()).unwrap();
         match &block {
-            ContentBlock::Link {
+            ContentBlock::Link(LinkBlock {
                 author, site_name, ..
-            } => {
+            }) => {
                 assert_eq!(author.as_deref(), Some("Jane Doe"));
                 assert_eq!(site_name.as_deref(), Some("Example News"));
             }
@@ -1758,7 +2080,7 @@ mod tests {
     fn test_audio_helper_requires_provider() {
         let block = ContentBlock::audio("https://tumblr.com/audio/123", "tumblr");
         match block {
-            ContentBlock::Audio { provider, url, .. } => {
+            ContentBlock::Audio(AudioBlock { provider, url, .. }) => {
                 assert_eq!(provider.as_deref(), Some("tumblr"));
                 assert_eq!(url.as_deref(), Some("https://tumblr.com/audio/123"));
             }
