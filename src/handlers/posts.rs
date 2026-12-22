@@ -823,7 +823,6 @@ pub struct ReblogBuilder {
     reblog_key: String,
     content: Option<Vec<ContentBlock>>,
     layout: Option<Vec<LayoutBlock>>,
-    comment: Option<String>,
     tags: Vec<String>,
     state: Option<String>,
 }
@@ -844,7 +843,6 @@ impl ReblogBuilder {
             reblog_key,
             content: None,
             layout: None,
-            comment: None,
             tags: Vec::new(),
             state: None,
         }
@@ -852,7 +850,8 @@ impl ReblogBuilder {
 
     /// Sets the content blocks for the reblog comment (NPF format)
     ///
-    /// Use this for rich content. For simple text, use `comment()` instead.
+    /// Replaces any blocks already added, including those from
+    /// [`comment`](Self::comment). For simple text, use `comment()` instead.
     pub fn content(mut self, content: Vec<ContentBlock>) -> Self {
         self.content = Some(content);
         self
@@ -872,11 +871,11 @@ impl ReblogBuilder {
 
     /// Adds a simple text comment to the reblog
     ///
-    /// Sent as a single NPF text block. For richer content, use `content()`
-    /// with NPF blocks instead.
-    pub fn comment(mut self, comment: impl Into<String>) -> Self {
-        self.comment = Some(comment.into());
-        self
+    /// Appended as an NPF text block, so it can be combined with
+    /// [`add_block`](Self::add_block) in the order the calls are made. For
+    /// richer content, use `content()` with NPF blocks instead.
+    pub fn comment(self, comment: impl Into<String>) -> Self {
+        self.add_block(ContentBlock::text(comment))
     }
 
     /// Sets the tags for the reblog
@@ -908,12 +907,8 @@ impl ReblogBuilder {
             "reblog_key": self.reblog_key,
         });
 
-        // NPF content takes precedence over simple comment. The /posts route
-        // has no `comment` param, so a plain comment must become an NPF text block.
         if let Some(content) = self.content {
             body["content"] = serde_json::json!(content);
-        } else if let Some(comment) = self.comment {
-            body["content"] = serde_json::json!(vec![ContentBlock::text(comment)]);
         }
 
         if let Some(layout) = self.layout {
@@ -983,8 +978,10 @@ mod tests {
         assert_eq!(builder.parent_tumblelog_uuid, "parent-uuid");
         assert_eq!(builder.id, "123456");
         assert_eq!(builder.reblog_key, "reblogkey");
-        assert_eq!(builder.comment, Some("Great post!".to_string()));
-        assert!(builder.content.is_none());
+        assert!(matches!(
+            builder.content.as_deref(),
+            Some([ContentBlock::Text { text, .. }]) if text == "Great post!"
+        ));
         assert_eq!(builder.tags, vec!["reblog", "interesting"]);
         assert_eq!(builder.state, Some("published".to_string()));
     }
@@ -1012,7 +1009,6 @@ mod tests {
         assert_eq!(builder.id, "123456");
         assert!(builder.content.is_some());
         assert_eq!(builder.content.as_ref().unwrap().len(), 1);
-        assert!(builder.comment.is_none());
     }
 
     #[test]
