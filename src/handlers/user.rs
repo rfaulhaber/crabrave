@@ -71,7 +71,7 @@ impl Users {
     /// - Network request fails
     /// - API returns an error
     pub async fn info(&self) -> CrabResult<UserInfo> {
-        self.client.get("user/info").await
+        self.client.get_path("user/info").await
     }
 
     /// Gets the authenticated user's rate limits
@@ -108,7 +108,7 @@ impl Users {
     /// - Network request fails
     /// - API returns an error
     pub async fn limits(&self) -> CrabResult<UserLimitsResponse> {
-        self.client.get("user/limits").await
+        self.client.get_path("user/limits").await
     }
 
     /// Gets posts from the user's dashboard
@@ -201,7 +201,7 @@ impl Users {
         let body = FollowRequest {
             url: blog.as_str().to_string(),
         };
-        self.client.post("user/follow", &body).await
+        self.client.post_json("user/follow", &body).await
     }
 
     /// Unfollows a blog
@@ -229,7 +229,7 @@ impl Users {
         let body = FollowRequest {
             url: blog.as_str().to_string(),
         };
-        self.client.post("user/unfollow", &body).await
+        self.client.post_json("user/unfollow", &body).await
     }
 
     /// Likes a post
@@ -271,7 +271,7 @@ impl Users {
             id: post_id,
             reblog_key: reblog_key.into(),
         };
-        self.client.post("user/like", &body).await
+        self.client.post_json("user/like", &body).await
     }
 
     /// Unlikes a post
@@ -312,7 +312,7 @@ impl Users {
             id: post_id,
             reblog_key: reblog_key.into(),
         };
-        self.client.post("user/unlike", &body).await
+        self.client.post_json("user/unlike", &body).await
     }
 
     /// Gets the user's filtered tags
@@ -376,7 +376,7 @@ impl Users {
         let body = FilteredTagsRequest {
             filtered_tags: tags.into_iter().map(Into::into).collect(),
         };
-        self.client.post("user/filtered_tags", &body).await
+        self.client.post_json("user/filtered_tags", &body).await
     }
 
     /// Removes a tag from the user's filtered tags list
@@ -403,7 +403,7 @@ impl Users {
     pub async fn remove_filtered_tag(&self, tag: impl Into<String>) -> CrabResult<EmptyResponse> {
         let tag: String = tag.into();
         let path = api_path(&["user", "filtered_tags", &tag])?;
-        self.client.delete(&path).await
+        self.client.delete_path(&path).await
     }
 
     /// Gets the user's filtered content strings
@@ -471,7 +471,7 @@ impl Users {
         let body = FilteredContentRequest {
             filtered_content: content.into_iter().map(Into::into).collect(),
         };
-        self.client.post("user/filtered_content", &body).await
+        self.client.post_json("user/filtered_content", &body).await
     }
 
     /// Removes a content string from the user's filtered content list
@@ -535,7 +535,7 @@ impl Users {
     /// - Network request fails
     /// - API returns an error
     pub async fn joined_communities(&self) -> CrabResult<JoinedCommunitiesResponse> {
-        self.client.get("communities").await
+        self.client.get_path("communities").await
     }
 }
 

@@ -98,6 +98,7 @@ The project uses a modular structure with the main library in `lib.rs` and speci
   endpoints: tagged, blog info/posts/likes, avatar; everything else
   401s server-side)
 - Runtime-agnostic async implementation (no tokio dependency in library)
+- Public `get`/`post`/`put`/`patch`/`delete` for endpoints without a dedicated method, as in Octocrab. Routes must be relative, so credentials never go to another host. Handlers use the internal `get_path`, `post_json` etc.
 - Automatic User-Agent header configuration
 - Built-in rate limit detection (429 status handling)
 

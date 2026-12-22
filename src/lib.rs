@@ -289,6 +289,130 @@ impl Crabrave {
         Communities::new(self.clone(), handle.into())
     }
 
+    /// Sends a GET request to an endpoint this crate has no dedicated method for.
+    ///
+    /// The request carries this client's authentication and User-Agent, and
+    /// `parameters`, if given, are serialized into the query string. The `response`
+    /// field of Tumblr's reply is deserialized into `T`; use [`serde_json::Value`] if
+    /// you don't know its shape.
+    ///
+    /// `route` is relative to the API's base URL, as in `"user/info"`. It may include
+    /// a query string, and the `href` of a pagination [`Link`](models::Link) works
+    /// as it is. Percent-encode any part of it that comes from user input.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CrabError::InvalidParameter`] if `route` names a host, because the
+    /// credentials are only meant for the Tumblr API. Otherwise it fails in the same
+    /// ways as the dedicated methods, including [`CrabError::RateLimit`] and
+    /// [`CrabError::Api`].
+    ///
+    /// # Example
+    ///
+    /// ```no_run
+    /// # use crabrave::Crabrave;
+    /// # async fn example(crab: Crabrave) -> Result<(), crabrave::CrabError> {
+    /// #[derive(serde::Deserialize)]
+    /// struct Widget {
+    ///     name: String,
+    /// }
+    ///
+    /// let widget: Widget = crab.get("blog/staff/widget", Some(&[("limit", 20)])).await?;
+    ///
+    /// // Without parameters, the compiler needs a type for the `None`.
+    /// let widget: Widget = crab.get("blog/staff/widget", None::<&()>).await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn get<T, P>(&self, route: impl AsRef<str>, parameters: Option<&P>) -> CrabResult<T>
+    where
+        T: serde::de::DeserializeOwned,
+        P: serde::Serialize + ?Sized,
+    {
+        let mut request = self.request(reqwest::Method::GET, route.as_ref())?;
+        if let Some(parameters) = parameters {
+            request = request.query(parameters);
+        }
+
+        Self::handle_response(request.send().await?).await
+    }
+
+    /// Sends a POST request to an endpoint this crate has no dedicated method for.
+    ///
+    /// `body`, if given, is sent as JSON. See [`get`](Self::get) for how `route` is
+    /// interpreted and how the response is handled.
+    pub async fn post<T, B>(&self, route: impl AsRef<str>, body: Option<&B>) -> CrabResult<T>
+    where
+        T: serde::de::DeserializeOwned,
+        B: serde::Serialize + ?Sized,
+    {
+        self.send_json(reqwest::Method::POST, route.as_ref(), body)
+            .await
+    }
+
+    /// Sends a PUT request to an endpoint this crate has no dedicated method for.
+    ///
+    /// `body`, if given, is sent as JSON. See [`get`](Self::get) for how `route` is
+    /// interpreted and how the response is handled.
+    pub async fn put<T, B>(&self, route: impl AsRef<str>, body: Option<&B>) -> CrabResult<T>
+    where
+        T: serde::de::DeserializeOwned,
+        B: serde::Serialize + ?Sized,
+    {
+        self.send_json(reqwest::Method::PUT, route.as_ref(), body)
+            .await
+    }
+
+    /// Sends a PATCH request to an endpoint this crate has no dedicated method for.
+    ///
+    /// `body`, if given, is sent as JSON. See [`get`](Self::get) for how `route` is
+    /// interpreted and how the response is handled.
+    pub async fn patch<T, B>(&self, route: impl AsRef<str>, body: Option<&B>) -> CrabResult<T>
+    where
+        T: serde::de::DeserializeOwned,
+        B: serde::Serialize + ?Sized,
+    {
+        self.send_json(reqwest::Method::PATCH, route.as_ref(), body)
+            .await
+    }
+
+    /// Sends a DELETE request to an endpoint this crate has no dedicated method for.
+    ///
+    /// `body`, if given, is sent as JSON. See [`get`](Self::get) for how `route` is
+    /// interpreted and how the response is handled.
+    pub async fn delete<T, B>(&self, route: impl AsRef<str>, body: Option<&B>) -> CrabResult<T>
+    where
+        T: serde::de::DeserializeOwned,
+        B: serde::Serialize + ?Sized,
+    {
+        self.send_json(reqwest::Method::DELETE, route.as_ref(), body)
+            .await
+    }
+
+    async fn send_json<T, B>(
+        &self,
+        method: reqwest::Method,
+        route: &str,
+        body: Option<&B>,
+    ) -> CrabResult<T>
+    where
+        T: serde::de::DeserializeOwned,
+        B: serde::Serialize + ?Sized,
+    {
+        let mut request = self.request(method, route)?;
+        if let Some(body) = body {
+            request = request.json(body);
+        }
+
+        Self::handle_response(request.send().await?).await
+    }
+
+    /// Starts an authenticated request to a caller-supplied route.
+    fn request(&self, method: reqwest::Method, route: &str) -> CrabResult<reqwest::RequestBuilder> {
+        let url = self.url(relative_route(route)?);
+        Ok(self.apply_auth(self.client.request(method, url)))
+    }
+
     /// Constructs a full URL for an API endpoint
     ///
     /// # Arguments
@@ -371,7 +495,7 @@ impl Crabrave {
     ///
     /// This is an internal helper method used by handlers.
     #[allow(dead_code)]
-    pub(crate) async fn get<T>(&self, path: &str) -> CrabResult<T>
+    pub(crate) async fn get_path<T>(&self, path: &str) -> CrabResult<T>
     where
         T: serde::de::DeserializeOwned,
     {
@@ -483,7 +607,7 @@ impl Crabrave {
     ///
     /// This is an internal helper method used by handlers.
     #[allow(dead_code)]
-    pub(crate) async fn post<T, B>(&self, path: &str, body: &B) -> CrabResult<T>
+    pub(crate) async fn post_json<T, B>(&self, path: &str, body: &B) -> CrabResult<T>
     where
         T: serde::de::DeserializeOwned,
         B: serde::Serialize,
@@ -499,7 +623,7 @@ impl Crabrave {
     ///
     /// This is an internal helper method used by handlers.
     #[allow(dead_code)]
-    pub(crate) async fn put<T, B>(&self, path: &str, body: &B) -> CrabResult<T>
+    pub(crate) async fn put_json<T, B>(&self, path: &str, body: &B) -> CrabResult<T>
     where
         T: serde::de::DeserializeOwned,
         B: serde::Serialize,
@@ -597,7 +721,7 @@ impl Crabrave {
     ///
     /// This is an internal helper method used by handlers.
     #[allow(dead_code)]
-    pub(crate) async fn delete<T>(&self, path: &str) -> CrabResult<T>
+    pub(crate) async fn delete_path<T>(&self, path: &str) -> CrabResult<T>
     where
         T: serde::de::DeserializeOwned,
     {
@@ -622,6 +746,26 @@ impl Crabrave {
 
         Self::handle_response(response).await
     }
+}
+
+/// Checks that a caller-supplied route is relative, and returns it relative to the
+/// API's base URL.
+///
+/// The `href` of a pagination link starts with `/v2/`, which the base URL already
+/// ends in, so that prefix is dropped.
+fn relative_route(route: &str) -> CrabResult<&str> {
+    let has_scheme = !matches!(
+        url::Url::parse(route),
+        Err(url::ParseError::RelativeUrlWithoutBase)
+    );
+    if has_scheme || route.starts_with("//") || route.starts_with(r"\\") {
+        return Err(CrabError::InvalidParameter(format!(
+            "route must be relative to the API's base URL, got {route:?}"
+        )));
+    }
+
+    let route = route.trim_start_matches('/');
+    Ok(route.strip_prefix("v2/").unwrap_or(route))
 }
 
 /// Builder for constructing a `Crabrave` client
