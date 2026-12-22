@@ -49,6 +49,9 @@
             version = cargoToml.package.version;
             src = ./.;
             cargoLock.lockFile = ./Cargo.lock;
+            # nixpkgs has aws-lc-sys link the system AWS-LC instead of building its own.
+            nativeBuildInputs = [pkgs.pkg-config];
+            buildInputs = [pkgs.aws-lc];
             # The tests build HTTP clients, which fail to initialize without CA certificates.
             nativeCheckInputs = [pkgs.cacert];
           };
