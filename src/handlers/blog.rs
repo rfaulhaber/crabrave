@@ -64,7 +64,7 @@ impl Blogs {
     /// - API returns an error
     pub async fn info(&self) -> CrabResult<BlogInfo> {
         let path = api_path(&["blog", self.identifier.as_str(), "info"])?;
-        self.client.get(&path).await
+        self.client.get_path(&path).await
     }
 
     /// Gets the blog's avatar
@@ -123,7 +123,7 @@ impl Blogs {
         let path = api_path(&["blog", self.identifier.as_str(), "blocks"])?;
         let blog_id: BlogIdentifier = blog.into();
         self.client
-            .post(
+            .post_json(
                 &path,
                 &BlockBlogRequest::Blog {
                     blocked_tumblelog: blog_id.to_string(),
@@ -139,7 +139,7 @@ impl Blogs {
         let path = api_path(&["blog", self.identifier.as_str(), "blocks"])?;
         let post_id = post_id.into();
         self.client
-            .post(&path, &BlockBlogRequest::Post { post_id })
+            .post_json(&path, &BlockBlogRequest::Post { post_id })
             .await
     }
 
@@ -156,7 +156,7 @@ impl Blogs {
             .join(",");
 
         self.client
-            .post(
+            .post_json(
                 &path,
                 &BulkBlockRequest {
                     blocked_tumblelogs: blogs_str,
@@ -358,7 +358,7 @@ impl Blogs {
             post_id: post_id.into(),
             insert_after: insert_after.into(),
         };
-        self.client.post(&path, &body).await
+        self.client.post_json(&path, &body).await
     }
 
     /// Shuffles the queue randomly
@@ -387,7 +387,7 @@ impl Blogs {
             "queue",
             "shuffle",
         ])?;
-        self.client.post(&path, &serde_json::json!({})).await
+        self.client.post_json(&path, &serde_json::json!({})).await
     }
 
     /// Gets draft posts for the blog
@@ -613,7 +613,7 @@ impl Blogs {
             "pages",
             page_name.as_ref(),
         ])?;
-        self.client.get(&path).await
+        self.client.get_path(&path).await
     }
 
     /// Accesses operations for a specific post
@@ -2519,7 +2519,7 @@ impl BlogPost {
     /// ```
     pub async fn get(self) -> CrabResult<Post> {
         let path = api_path(&["blog", self.blog.as_str(), "posts", &self.id])?;
-        self.client.get(&path).await
+        self.client.get_path(&path).await
     }
 
     /// Deletes this post
@@ -2541,7 +2541,7 @@ impl BlogPost {
     pub async fn delete(self) -> CrabResult<crate::handlers::posts::DeleteResponse> {
         let path = api_path(&["blog", self.blog.as_str(), "post", "delete"])?;
         self.client
-            .post(&path, &serde_json::json!({ "id": self.id }))
+            .post_json(&path, &serde_json::json!({ "id": self.id }))
             .await
     }
 
@@ -2596,7 +2596,7 @@ impl BlogPost {
     /// ```
     pub async fn mute(self) -> CrabResult<crate::handlers::posts::MuteResponse> {
         let path = api_path(&["blog", self.blog.as_str(), "posts", &self.id, "mute"])?;
-        self.client.post(&path, &serde_json::json!({})).await
+        self.client.post_json(&path, &serde_json::json!({})).await
     }
 
     /// Mutes notifications for this post for a limited time
@@ -2623,7 +2623,7 @@ impl BlogPost {
     pub async fn mute_for(self, seconds: u64) -> CrabResult<crate::handlers::posts::MuteResponse> {
         let path = api_path(&["blog", self.blog.as_str(), "posts", &self.id, "mute"])?;
         self.client
-            .post(
+            .post_json(
                 &path,
                 &serde_json::json!({ "mute_length_seconds": seconds }),
             )
@@ -2648,7 +2648,7 @@ impl BlogPost {
     /// ```
     pub async fn unmute(self) -> CrabResult<crate::handlers::posts::MuteResponse> {
         let path = api_path(&["blog", self.blog.as_str(), "posts", &self.id, "mute"])?;
-        self.client.delete(&path).await
+        self.client.delete_path(&path).await
     }
 }
 

@@ -76,7 +76,7 @@ impl Communities {
     /// ```
     pub async fn info(&self) -> CrabResult<Community> {
         let path = api_path(&["communities", &self.handle])?;
-        self.client.get(&path).await
+        self.client.get_path(&path).await
     }
 
     /// Gets information about the community in the `edit` context
@@ -239,7 +239,9 @@ impl Communities {
 
     async fn join_inner(&self, invite_hash: Option<String>) -> CrabResult<EmptyResponse> {
         let path = api_path(&["communities", &self.handle, "members"])?;
-        self.client.put(&path, &JoinRequest { invite_hash }).await
+        self.client
+            .put_json(&path, &JoinRequest { invite_hash })
+            .await
     }
 
     /// Leaves the community
@@ -274,7 +276,7 @@ impl Communities {
     pub async fn leave(&self, blog: impl Into<BlogIdentifier>) -> CrabResult<EmptyResponse> {
         let blog_id: BlogIdentifier = blog.into();
         let path = api_path(&["communities", &self.handle, "members", blog_id.as_str()])?;
-        self.client.delete(&path).await
+        self.client.delete_path(&path).await
     }
 
     /// Gets the list of community members
@@ -445,7 +447,9 @@ impl Communities {
 
         let blog_id: BlogIdentifier = blog.into();
         let path = api_path(&["communities", &self.handle, "members", blog_id.as_str()])?;
-        self.client.put(&path, &ChangeRoleRequest { role }).await
+        self.client
+            .put_json(&path, &ChangeRoleRequest { role })
+            .await
     }
 
     /// Mutes the community
@@ -468,7 +472,7 @@ impl Communities {
     /// ```
     pub async fn mute(&self) -> CrabResult<EmptyResponse> {
         let path = api_path(&["communities", &self.handle, "mute"])?;
-        self.client.put(&path, &serde_json::json!({})).await
+        self.client.put_json(&path, &serde_json::json!({})).await
     }
 
     /// Unmutes the community
@@ -489,7 +493,7 @@ impl Communities {
     /// ```
     pub async fn unmute(&self) -> CrabResult<EmptyResponse> {
         let path = api_path(&["communities", &self.handle, "mute"])?;
-        self.client.delete(&path).await
+        self.client.delete_path(&path).await
     }
 
     /// Gets pending invitations for the community
@@ -592,7 +596,7 @@ impl Communities {
         let blog_id: BlogIdentifier = blog.into();
         let path = api_path(&["communities", &self.handle, "invitations"])?;
         self.client
-            .put(
+            .put_json(
                 &path,
                 &InviteRequest {
                     recipient_blog: blog_id.to_string(),
@@ -633,7 +637,7 @@ impl Communities {
     ) -> CrabResult<EmptyResponse> {
         let blog_id: BlogIdentifier = blog.into();
         let path = api_path(&["communities", &self.handle, "invitations", blog_id.as_str()])?;
-        self.client.delete(&path).await
+        self.client.delete_path(&path).await
     }
 
     /// Cancels an invitation and disallows any future re-invitations
@@ -716,7 +720,7 @@ impl Communities {
     ) -> CrabResult<InvitationStatus> {
         let blog_id: BlogIdentifier = blog.into();
         let path = api_path(&["communities", &self.handle, "invitations", blog_id.as_str()])?;
-        self.client.get(&path).await
+        self.client.get_path(&path).await
     }
 
     /// Regenerates the community invite URL
@@ -748,7 +752,7 @@ impl Communities {
     /// community, or 23012 if the user is not allowed to regenerate the link.
     pub async fn regenerate_invite_url(&self) -> CrabResult<InviteLinkResponse> {
         let path = api_path(&["communities", &self.handle, "invite_hash"])?;
-        self.client.post(&path, &serde_json::json!({})).await
+        self.client.post_json(&path, &serde_json::json!({})).await
     }
 
     /// Adds a reaction to a post in the community
@@ -786,7 +790,7 @@ impl Communities {
     ) -> CrabResult<EmptyResponse> {
         let post_id: String = post_id.into();
         let path = api_path(&["communities", &self.handle, "posts", &post_id, "reactions"])?;
-        self.client.put(&path, &reaction).await
+        self.client.put_json(&path, &reaction).await
     }
 
     /// Removes a reaction from a post in the community
@@ -829,7 +833,7 @@ impl Communities {
             "reactions",
             &reaction_id,
         ])?;
-        self.client.delete(&path).await
+        self.client.delete_path(&path).await
     }
 
     /// Views a moderated post
@@ -866,7 +870,7 @@ impl Communities {
     ) -> CrabResult<ModeratedPostResponse> {
         let post_id: String = post_id.into();
         let path = api_path(&["communities", &self.handle, "moderation", "posts", &post_id])?;
-        self.client.get(&path).await
+        self.client.get_path(&path).await
     }
 
     /// Moderates (removes) a post from the community
@@ -900,7 +904,7 @@ impl Communities {
     pub async fn moderate_post(&self, post_id: impl Into<String>) -> CrabResult<EmptyResponse> {
         let post_id: String = post_id.into();
         let path = api_path(&["communities", &self.handle, "moderation", "posts", &post_id])?;
-        self.client.delete(&path).await
+        self.client.delete_path(&path).await
     }
 
     /// Restores a moderated post to the community
@@ -934,7 +938,7 @@ impl Communities {
     pub async fn restore_post(&self, post_id: impl Into<String>) -> CrabResult<EmptyResponse> {
         let post_id: String = post_id.into();
         let path = api_path(&["communities", &self.handle, "moderation", "posts", &post_id])?;
-        self.client.put(&path, &serde_json::json!({})).await
+        self.client.put_json(&path, &serde_json::json!({})).await
     }
 }
 
@@ -1792,7 +1796,7 @@ impl EditCommunityBuilder {
     /// - Network request fails
     pub async fn send(self) -> CrabResult<Community> {
         let path = api_path(&["communities", &self.handle])?;
-        self.client.put(&path, &self.body).await
+        self.client.put_json(&path, &self.body).await
     }
 }
 

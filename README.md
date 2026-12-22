@@ -103,6 +103,26 @@ async fn create_posts(crab: &Crabrave) -> Result<(), crabrave::CrabError> {
 }
 ```
 
+## Unsupported Endpoints
+
+If Tumblr adds an endpoint that crabrave doesn't cover yet, call it with `get`, `post`, `put`, `patch` or `delete`. These add your credentials, handle rate limits and errors, and deserialize the response into your own type.
+
+```rust,no_run
+#[derive(serde::Deserialize)]
+struct Widget {
+    name: String,
+}
+
+async fn widgets(crab: crabrave::Crabrave) -> Result<(), crabrave::CrabError> {
+    let widget: Widget = crab.get("blog/staff/widget", Some(&[("limit", 20)])).await?;
+
+    let body = serde_json::json!({ "name": "sprocket" });
+    let created: Widget = crab.post("blog/staff/widget", Some(&body)).await?;
+
+    Ok(())
+}
+```
+
 ## Error Handling
 
 ```rust,no_run

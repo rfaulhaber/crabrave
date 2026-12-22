@@ -3,13 +3,15 @@
 //! This module provides utilities to complete the OAuth2 authorization flow
 //! with Tumblr's API.
 
-use crate::{CrabError, CrabResult, DEFAULT_USER_AGENT, OAUTH_AUTHORIZE_URL, OAUTH_TOKEN_URL};
-use oauth2::basic::BasicClient;
+use crate::http::HttpSettings;
+use crate::{CrabError, CrabResult, OAUTH_AUTHORIZE_URL, OAUTH_TOKEN_URL};
+use oauth2::basic::{BasicClient, BasicErrorResponse};
 use oauth2::{
     AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, EndpointNotSet, EndpointSet,
-    HttpClientError, HttpRequest, HttpResponse, RedirectUrl, Scope, TokenResponse, TokenUrl,
+    HttpRequest, HttpResponse, RedirectUrl, RequestTokenError, Scope, TokenResponse, TokenUrl,
 };
 use std::collections::HashMap;
+use std::time::Duration;
 
 /// `BasicClient` after this module configures auth + token URLs (typestate alias).
 type ConfiguredBasicClient =
@@ -33,7 +35,7 @@ pub struct OAuth2Config {
     client_secret: String,
     redirect_uri: oauth2::RedirectUrl,
     scopes: Vec<OAuthScope>,
-    http_client: reqwest::Client,
+    http: HttpSettings,
 }
 
 impl OAuth2Config {
@@ -73,16 +75,12 @@ impl OAuth2Config {
         // Validate redirect URI eagerly so callers get a clear error at construction time
         let redirect_uri = RedirectUrl::new(redirect_uri.clone())
             .map_err(|e| CrabError::Auth(format!("Invalid redirect URI: {e}")))?;
-        let http_client = reqwest::Client::builder()
-            .user_agent(DEFAULT_USER_AGENT)
-            .build()
-            .map_err(|e| CrabError::Auth(format!("Failed to build HTTP client: {e}")))?;
         Ok(Self {
             client_id: client_id.into(),
             client_secret: client_secret.into(),
             redirect_uri,
             scopes: scopes.into_iter().collect(),
-            http_client,
+            http: HttpSettings::default(),
         })
     }
 
@@ -91,14 +89,38 @@ impl OAuth2Config {
         self.redirect_uri.url().as_str()
     }
 
-    /// Overrides the HTTP client used for token exchange and refresh.
+    /// Sets a custom User-Agent header for token requests
     ///
-    /// By default, `OAuth2Config` builds a `reqwest::Client` with crabrave's User-Agent.
-    /// Use this to inject a pre-configured client (e.g., with a custom User-Agent or proxy).
+    /// By default, crabrave's own User-Agent is used.
     #[must_use]
-    pub fn with_http_client(mut self, http_client: reqwest::Client) -> Self {
-        self.http_client = http_client;
+    pub fn with_user_agent(mut self, user_agent: impl Into<String>) -> Self {
+        self.http.user_agent = Some(user_agent.into());
         self
+    }
+
+    /// Limits how long a token request may take in total
+    ///
+    /// There is no limit by default.
+    #[must_use]
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.http.timeout = Some(timeout);
+        self
+    }
+
+    /// Sends token requests through a proxy, given its URL
+    ///
+    /// By default, the system's proxy settings are used.
+    #[must_use]
+    pub fn with_proxy(mut self, url: impl Into<String>) -> Self {
+        self.http.proxy = Some(url.into());
+        self
+    }
+
+    fn http_client(&self) -> CrabResult<reqwest::Client> {
+        self.http
+            .client_builder()?
+            .build()
+            .map_err(CrabError::http_client)
     }
 
     /// Builds a fully configured `BasicClient` from this config.
@@ -138,10 +160,10 @@ impl OAuth2Config {
     /// let (auth_url, csrf_token) = config.authorize_url();
     ///
     /// println!("Visit this URL to authorize: {}", auth_url);
-    /// println!("CSRF token (verify this later): {}", csrf_token.secret());
+    /// println!("CSRF token (verify this later): {}", csrf_token);
     /// # Ok::<(), crabrave::CrabError>(())
     /// ```
-    pub fn authorize_url(&self) -> (String, CsrfToken) {
+    pub fn authorize_url(&self) -> (String, String) {
         fn map_scope(scope: &OAuthScope) -> Scope {
             match scope {
                 OAuthScope::Basic => Scope::new("basic".to_string()),
@@ -158,7 +180,7 @@ impl OAuth2Config {
             .add_scopes(scopes)
             .url();
 
-        (auth_url.to_string(), csrf_token)
+        (auth_url.to_string(), csrf_token.into_secret())
     }
 
     /// Exchanges an authorization code for an access token
@@ -191,12 +213,13 @@ impl OAuth2Config {
     /// # }
     /// ```
     pub async fn exchange_code(&self, code: impl Into<String>) -> CrabResult<OAuth2Token> {
+        let http_client = self.http_client()?;
         let token_result = self
             .basic_client()
             .exchange_code(AuthorizationCode::new(code.into()))
-            .request_async(&|request| send_token_request(self.http_client.clone(), request))
+            .request_async(&|request| send_token_request(http_client.clone(), request))
             .await
-            .map_err(|e| CrabError::Auth(format!("Token exchange failed: {}", e)))?;
+            .map_err(|e| token_error("Token exchange", e))?;
 
         Ok(OAuth2Token {
             access_token: token_result.access_token().secret().clone(),
@@ -234,12 +257,13 @@ impl OAuth2Config {
         &self,
         refresh_token: impl Into<String>,
     ) -> CrabResult<OAuth2Token> {
+        let http_client = self.http_client()?;
         let token_result = self
             .basic_client()
             .exchange_refresh_token(&oauth2::RefreshToken::new(refresh_token.into()))
-            .request_async(&|request| send_token_request(self.http_client.clone(), request))
+            .request_async(&|request| send_token_request(http_client.clone(), request))
             .await
-            .map_err(|e| CrabError::Auth(format!("Token refresh failed: {}", e)))?;
+            .map_err(|e| token_error("Token refresh", e))?;
 
         Ok(OAuth2Token {
             access_token: token_result.access_token().secret().clone(),
@@ -256,20 +280,29 @@ impl OAuth2Config {
 async fn send_token_request(
     client: reqwest::Client,
     request: HttpRequest,
-) -> Result<HttpResponse, HttpClientError<reqwest::Error>> {
+) -> CrabResult<HttpResponse> {
     let response = client
-        .execute(request.try_into().map_err(Box::new)?)
+        .execute(request.try_into().map_err(CrabError::http)?)
         .await
-        .map_err(Box::new)?;
+        .map_err(CrabError::http)?;
 
     let status = response.status();
     let headers = response.headers().clone();
-    let body = response.bytes().await.map_err(Box::new)?.to_vec();
+    let body = response.bytes().await.map_err(CrabError::http)?.to_vec();
 
     let mut token_response = HttpResponse::new(body);
     *token_response.status_mut() = status;
     *token_response.headers_mut() = headers;
     Ok(token_response)
+}
+
+/// Converts a failed token request, keeping transport failures as they are so that
+/// callers can tell them from a rejected grant.
+fn token_error(action: &str, error: RequestTokenError<CrabError, BasicErrorResponse>) -> CrabError {
+    match error {
+        RequestTokenError::Request(error) => error,
+        error => CrabError::Auth(format!("{action} failed: {error}")),
+    }
 }
 
 /// OAuth2 token information
@@ -358,7 +391,7 @@ mod tests {
     async fn test_token_request_round_trip() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
-            .and(header("user-agent", DEFAULT_USER_AGENT))
+            .and(header("user-agent", crate::DEFAULT_USER_AGENT))
             .and(header("content-type", "application/x-www-form-urlencoded"))
             .and(body_string_contains("grant_type=authorization_code"))
             .and(body_string_contains("code=the_code"))
@@ -373,11 +406,12 @@ mod tests {
             .await;
 
         let config = test_config();
+        let http_client = config.http_client().unwrap();
         let token = config
             .basic_client()
             .set_token_uri(TokenUrl::new(server.uri()).unwrap())
             .exchange_code(AuthorizationCode::new("the_code".to_string()))
-            .request_async(&|request| send_token_request(config.http_client.clone(), request))
+            .request_async(&|request| send_token_request(http_client.clone(), request))
             .await
             .unwrap();
 
@@ -398,11 +432,12 @@ mod tests {
             .await;
 
         let config = test_config();
+        let http_client = config.http_client().unwrap();
         let error = config
             .basic_client()
             .set_token_uri(TokenUrl::new(server.uri()).unwrap())
             .exchange_code(AuthorizationCode::new("stale".to_string()))
-            .request_async(&|request| send_token_request(config.http_client.clone(), request))
+            .request_async(&|request| send_token_request(http_client.clone(), request))
             .await
             .unwrap_err();
 
@@ -457,7 +492,7 @@ mod tests {
         assert!(auth_url.contains("https://www.tumblr.com/oauth2/authorize"));
         assert!(auth_url.contains("client_id=key"));
         assert!(auth_url.contains("redirect_uri="));
-        assert!(!csrf_token.secret().is_empty());
+        assert!(!csrf_token.is_empty());
     }
 
     #[test]

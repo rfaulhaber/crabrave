@@ -26,11 +26,13 @@ pub enum CrabError {
 
     /// HTTP client construction error
     #[error("Failed to construct HTTP client: {0}")]
-    HttpClient(#[source] reqwest::Error),
+    HttpClient(#[source] Box<dyn std::error::Error + Send + Sync>),
 
-    /// HTTP request error
+    /// HTTP request error, such as a failed connection or a timeout
+    ///
+    /// See [`is_timeout`](Self::is_timeout) to recognize timeouts.
     #[error("HTTP request failed: {0}")]
-    Http(#[from] reqwest::Error),
+    Http(#[source] Box<dyn std::error::Error + Send + Sync>),
 
     /// API returned an error response
     #[error("API error (status {status}): {message}")]
@@ -85,6 +87,31 @@ pub enum CrabError {
     /// Invalid parameter
     #[error("Invalid parameter: {0}")]
     InvalidParameter(String),
+}
+
+impl CrabError {
+    /// Checks if a request failed because it ran into a timeout
+    pub fn is_timeout(&self) -> bool {
+        match self {
+            Self::Http(error) => error
+                .downcast_ref::<reqwest::Error>()
+                .is_some_and(reqwest::Error::is_timeout),
+            _ => false,
+        }
+    }
+
+    pub(crate) fn http(mut error: reqwest::Error) -> Self {
+        // The error message includes the URL, whose query string carries the
+        // consumer key when there is no access token.
+        if let Some(url) = error.url_mut() {
+            url.set_query(None);
+        }
+        Self::Http(Box::new(error))
+    }
+
+    pub(crate) fn http_client(error: reqwest::Error) -> Self {
+        Self::HttpClient(Box::new(error))
+    }
 }
 
 /// A single detailed error object from a Tumblr API error response's `errors` array

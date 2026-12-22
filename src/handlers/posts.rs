@@ -461,7 +461,7 @@ impl CreatePostBuilder {
 
         // Use multipart if there are media sources, otherwise use regular JSON POST
         if self.media_sources.is_empty() {
-            self.client.post(&path, &body).await
+            self.client.post_json(&path, &body).await
         } else {
             let parts = self.media_sources.into_parts(&body["content"])?;
             self.client.post_multipart(&path, &body, parts).await
@@ -745,7 +745,7 @@ impl EditPostBuilder {
 
         // Use multipart if there are media sources, otherwise use regular JSON PUT
         if self.media_sources.is_empty() {
-            self.client.put(&path, &body).await
+            self.client.put_json(&path, &body).await
         } else {
             let parts = self.media_sources.into_parts(&body["content"])?;
             self.client.put_multipart(&path, &body, parts).await
@@ -904,7 +904,7 @@ impl ReblogBuilder {
         }
 
         let path = api_path(&["blog", self.blog.as_str(), "posts"])?;
-        self.client.post(&path, &body).await
+        self.client.post_json(&path, &body).await
     }
 }
 
