@@ -5212,12 +5212,12 @@ async fn test_community_invitation_status_pending() {
         .await;
 
     assert!(result.is_ok(), "Failed with: {:?}", result);
-    let status = result.unwrap().expect("expected a pending invitation");
+    let status = result.unwrap();
     assert_eq!(status.sender.name, "admin-blog");
 }
 
 #[tokio::test]
-async fn test_community_invitation_status_none() {
+async fn test_community_invitation_status_404_is_an_error() {
     let mock_server = MockServer::start().await;
 
     Mock::given(method("GET"))
@@ -5238,8 +5238,7 @@ async fn test_community_invitation_status_none() {
         .invitation_status("friend-blog")
         .await;
 
-    assert!(result.is_ok(), "Failed with: {:?}", result);
-    assert!(result.unwrap().is_none());
+    assert!(matches!(result, Err(CrabError::Api { status: 404, .. })));
 }
 
 #[tokio::test]
