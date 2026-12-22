@@ -1,7 +1,7 @@
 //! Blog-related API endpoints
 
 use crate::{
-    Blog, BlogIdentifier, CrabResult, Crabrave, EmptyResponse,
+    Blog, BlogIdentifier, CrabError, CrabResult, Crabrave, EmptyResponse,
     handlers::{following::FollowingBuilder, likes::LikesBuilder},
     models::TumblrmartAccessories,
     npf::{ContentBlock, LayoutBlock},
@@ -768,6 +768,18 @@ impl std::fmt::Display for PostFilter {
     }
 }
 
+/// Tag filter for [`PostsQuery`]
+///
+/// One field for both setters, because `tag=a` and `tag[0]=b` in the same
+/// request would conflict.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TagFilter {
+    /// Sent as a bare `tag` key
+    One(String),
+    /// Posts must carry every tag; sent as indexed `tag[N]` keys
+    All(Vec<String>),
+}
+
 /// Query parameters for fetching blog posts
 ///
 /// Serialized by hand via [`PostsQuery::to_pairs`] rather than derived: the
@@ -784,11 +796,8 @@ struct PostsQuery {
     /// Filter by post type (text, photo, quote, link, chat, audio, video)
     post_type: Option<String>,
 
-    /// Filter by a single tag
-    tag: Option<String>,
-
-    /// Filter by multiple tags (AND semantics), sent as indexed `tag[N]` keys
-    tags: Option<Vec<String>>,
+    /// Filter by tag
+    tag: Option<TagFilter>,
 
     /// Return posts before this timestamp (Unix time)
     before: Option<i64>,
@@ -830,11 +839,10 @@ impl PostsQuery {
         if let Some(v) = &self.post_type {
             pairs.push(("type".to_string(), v.clone()));
         }
-        if let Some(v) = &self.tag {
-            pairs.push(("tag".to_string(), v.clone()));
-        }
-        if let Some(tags) = &self.tags {
-            push_indexed(&mut pairs, "tag", tags);
+        match &self.tag {
+            Some(TagFilter::One(tag)) => pairs.push(("tag".to_string(), tag.clone())),
+            Some(TagFilter::All(tags)) => push_indexed(&mut pairs, "tag", tags),
+            None => {}
         }
         if let Some(v) = self.before {
             pairs.push(("before".to_string(), v.to_string()));
@@ -912,8 +920,10 @@ impl PostsBuilder {
     }
 
     /// Filters posts by a single tag
+    ///
+    /// Replaces any filter set by an earlier `tag` or [`tags`](Self::tags) call.
     pub fn tag(mut self, tag: impl Into<String>) -> Self {
-        self.query.tag = Some(tag.into());
+        self.query.tag = Some(TagFilter::One(tag.into()));
         self
     }
 
@@ -922,16 +932,17 @@ impl PostsBuilder {
     ///
     /// Tumblr enforces a server-side maximum of 4 tags per request; this is
     /// not validated client-side. Sent on the wire as indexed `tag[0]`,
-    /// `tag[1]`, … keys, distinct from the single tag set via
-    /// [`tag`](Self::tag).
+    /// `tag[1]`, … keys.
+    ///
+    /// Replaces any filter set by an earlier `tags` or [`tag`](Self::tag) call.
     pub fn tags(mut self, tags: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.query.tags = Some(tags.into_iter().map(Into::into).collect());
+        self.query.tag = Some(TagFilter::All(tags.into_iter().map(Into::into).collect()));
         self
     }
 
     /// Returns posts before this timestamp (Unix time)
     ///
-    /// `before` and `offset` cannot be used together in the same request.
+    /// Cannot be combined with [`offset`](Self::offset).
     pub fn before(mut self, timestamp: i64) -> Self {
         self.query.before = Some(timestamp);
         self
@@ -976,11 +987,21 @@ impl PostsBuilder {
     ///
     /// # Errors
     ///
-    /// Returns an error if:
+    /// Returns [`CrabError::InvalidParameter`] if both
+    /// [`before`](Self::before) and [`offset`](Self::offset) are set, which
+    /// the API does not support.
+    ///
+    /// Also returns an error if:
     /// - The blog doesn't exist
     /// - Network request fails
     /// - API returns an error
     pub async fn send(mut self) -> CrabResult<PostsResponse> {
+        if self.query.before.is_some() && self.query.offset.is_some() {
+            return Err(CrabError::InvalidParameter(
+                "before and offset are mutually exclusive".to_string(),
+            ));
+        }
+
         // Always request NPF format
         self.query.npf = Some(true);
         let path = format!("blog/{}/posts", self.identifier.as_str());
@@ -2693,7 +2714,7 @@ mod tests {
         assert_eq!(builder.query.limit, Some(10));
         assert_eq!(builder.query.offset, Some(20));
         assert_eq!(builder.query.post_type, Some("photo".to_string()));
-        assert_eq!(builder.query.tag, Some("art".to_string()));
+        assert_eq!(builder.query.tag, Some(TagFilter::One("art".to_string())));
     }
 
     // The minimal set of non-defaulted `Post` fields; community labels are layered on top.
