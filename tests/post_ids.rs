@@ -32,13 +32,13 @@ fn attributed_image(attributed_post: serde_json::Value) -> serde_json::Value {
 }
 
 fn attributed_id(post: &Post) -> Option<&str> {
-    match &post.content[0] {
-        ContentBlock::Image {
-            attribution: Some(Attribution::Post { post: Some(p), .. }),
-            ..
-        } => p.id.as_deref(),
-        other => panic!("expected an image with a post attribution, got {other:?}"),
-    }
+    let ContentBlock::Image(image) = &post.content[0] else {
+        panic!("expected an image, got {:?}", post.content[0]);
+    };
+    let Some(Attribution::Post(attribution)) = &image.attribution else {
+        panic!("expected a post attribution, got {:?}", image.attribution);
+    };
+    attribution.post.as_ref().unwrap().id.as_deref()
 }
 
 #[test]

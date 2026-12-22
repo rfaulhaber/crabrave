@@ -136,7 +136,7 @@ The project uses a modular structure with the main library in `lib.rs` and speci
 
 **NPF Module** (`npf.rs`)
 - Neue Post Format (NPF) types for modern Tumblr posts
-- `ContentBlock` enum: Text, Image, Link, Audio, Video
+- `ContentBlock` enum with one struct per block type (`TextBlock`, `ImageBlock`, ...); `Attribution` and `LayoutBlock` work the same way. Each struct is `#[non_exhaustive]`, so a new field is not a breaking change
 - `InlineFormat` for rich text formatting
 - `MediaObject` for media handling
 - `LayoutBlock` for content arrangement

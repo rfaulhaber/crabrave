@@ -4884,15 +4884,13 @@ async fn test_posts_with_poll_content_blocks() {
     let poll_block = first_post
         .content
         .iter()
-        .find(|b| matches!(b, crabrave::npf::ContentBlock::Poll { .. }));
+        .find(|b| matches!(b, crabrave::npf::ContentBlock::Poll(_)));
     assert!(poll_block.is_some(), "expected a poll block in content");
 
     match poll_block.unwrap() {
-        crabrave::npf::ContentBlock::Poll {
-            question, answers, ..
-        } => {
-            assert_eq!(question, "Where do you usually exercise?");
-            assert_eq!(answers.len(), 12);
+        crabrave::npf::ContentBlock::Poll(poll) => {
+            assert_eq!(poll.question, "Where do you usually exercise?");
+            assert_eq!(poll.answers.len(), 12);
         }
         _ => unreachable!(),
     }

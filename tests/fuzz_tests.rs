@@ -390,8 +390,8 @@ fn test_unicode_content() {
     let json = serde_json::to_string(&block).unwrap();
     let parsed: ContentBlock = serde_json::from_str(&json).unwrap();
 
-    if let ContentBlock::Text { text, .. } = parsed {
-        assert_eq!(text, unicode_text);
+    if let ContentBlock::Text(block) = parsed {
+        assert_eq!(block.text, unicode_text);
     } else {
         panic!("Expected Text block");
     }
