@@ -899,7 +899,7 @@ async fn test_blog_notifications() {
     assert!(notifs.links.is_some());
     let links = notifs.links.unwrap();
     assert!(links.next.is_some());
-    assert!(links.next.unwrap().href.contains("before="));
+    assert!(links.next.unwrap().href.unwrap().contains("before="));
 }
 
 #[tokio::test]
@@ -1222,7 +1222,7 @@ async fn test_blog_notes() {
 
     let links = notes.links.expect("expected pagination links");
     let next = links.next.expect("expected a next link");
-    assert_eq!(next.query_params.before_timestamp, "1785084215");
+    assert_eq!(next.query_params.unwrap()["before_timestamp"], "1785084215");
 }
 
 #[tokio::test]
@@ -1472,7 +1472,7 @@ async fn test_blog_notes_page2() {
     // this is the shape that used to fail to parse.
     let links = notes.links.expect("expected pagination links");
     let next = links.next.expect("expected a next link");
-    assert_eq!(next.query_params.before_timestamp, "1784951304");
+    assert_eq!(next.query_params.unwrap()["before_timestamp"], "1784951304");
 }
 
 #[tokio::test]
@@ -1623,8 +1623,8 @@ async fn test_communities_timeline() {
     let timeline = result.unwrap();
     assert_eq!(timeline.posts.len(), 1);
     assert_eq!(
-        timeline.links.unwrap().next.unwrap().query_params.cursor,
-        Some("CURSOR_OPAQUE_1".to_string())
+        timeline.links.unwrap().next.unwrap().query_params.unwrap()["cursor"],
+        "CURSOR_OPAQUE_1"
     );
 }
 
@@ -5287,8 +5287,8 @@ async fn test_community_invitations() {
     assert_eq!(invitations[0].recipient.name, "friend-blog");
     assert_eq!(invitations[0].sent_on, 1234567890);
     assert_eq!(
-        response.links.unwrap().next.unwrap().query_params.before,
-        Some("1234567890".to_string())
+        response.links.unwrap().next.unwrap().query_params.unwrap()["before"],
+        "1234567890"
     );
 }
 

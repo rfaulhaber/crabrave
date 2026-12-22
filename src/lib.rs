@@ -86,6 +86,7 @@ pub mod media;
 pub mod models;
 pub mod npf;
 pub mod oauth;
+mod page;
 mod path;
 mod response;
 

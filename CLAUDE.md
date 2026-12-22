@@ -121,11 +121,7 @@ The project uses a modular structure with the main library in `lib.rs` and speci
 - `Blog`, `User` - Core data structures
 - `BlogIdentifier` - Enum supporting name/hostname/UUID
 - `Page<T>` - Pagination wrapper with total count and next page links
-- `Links`/`Link` - Generic `_links` pagination cursors, exposed as
-  `links` on the general list responses (posts, queue, drafts,
-  submissions, blocks, followers, pages, following, likes, dashboard);
-  endpoints with typed cursors (notes, notifications, community
-  timeline/invitations) keep their bespoke links models
+- `Links`/`Link` - Tumblr's `_links`, exposed as `links` on every list response that has them. List builders take `links.next` in `next_page(&link)`, which goes through `get_page` in `page.rs`
 - `TumblrmartAccessories`, `Badge` - Premium features
 - All models use serde for JSON serialization
 
@@ -292,8 +288,7 @@ crab.communities("rust-community")
     .send()
     .await?
 
-// Community timeline; pagination is cursor-based via links.next, and
-// timeline_type selects recent/polls/discover
+// Community timeline; timeline_type selects recent/polls/discover
 crab.communities("rust-community")
     .timeline()
     .timeline_type(TimelineType::Polls)
@@ -301,7 +296,7 @@ crab.communities("rust-community")
     .await?
 crab.communities("rust-community")
     .timeline()
-    .cursor(cursor_from_links)
+    .next_page(&next_link)
     .send()
     .await?
 
@@ -326,7 +321,7 @@ crab.communities("rust-community").change_role("trusted-blog", MemberRole::Moder
 crab.communities("rust-community").mute().await?
 crab.communities("rust-community").unmute().await?
 
-// Invitation management (invitations list paginates with before + _links)
+// Invitation management (the list pages with next_page)
 crab.communities("rust-community").invitations().send().await?
 crab.communities("rust-community").invitations().before(timestamp).send().await?
 crab.communities("rust-community").invite("friend-blog").await?

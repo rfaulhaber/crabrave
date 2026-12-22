@@ -1,5 +1,7 @@
 //! Likes are their own module as likes can be retrieved relative to a blog or a user. They return the same information.
 
+use crate::models::{Link, Links};
+use crate::page::NextPage;
 use crate::path::api_path;
 use crate::{BlogIdentifier, CrabError, CrabResult, Crabrave};
 use serde::{Deserialize, Serialize};
@@ -35,6 +37,7 @@ pub struct LikesBuilder {
     client: Crabrave,
     query: LikesQuery,
     blog: Option<BlogIdentifier>,
+    next: NextPage,
 }
 
 impl LikesBuilder {
@@ -48,6 +51,7 @@ impl LikesBuilder {
             client,
             query: LikesQuery::default(),
             blog: None,
+            next: NextPage::default(),
         }
     }
 
@@ -56,6 +60,7 @@ impl LikesBuilder {
             client,
             query: LikesQuery::default(),
             blog: Some(name.into()),
+            next: NextPage::default(),
         }
     }
 
@@ -80,6 +85,20 @@ impl LikesBuilder {
     /// Returns posts liked after this timestamp (Unix time)
     pub fn after(mut self, timestamp: i64) -> Self {
         self.query.after = Some(timestamp);
+        self
+    }
+
+    /// Continues from a previous response, given its `links.next`
+    ///
+    /// Call it on a builder set up like the one for the first page. The link
+    /// replaces any position already set, such as an offset, and keeps the
+    /// filters. [`send`](Self::send) returns [`CrabError::InvalidParameter`]
+    /// if the link has no query parameters.
+    pub fn next_page(mut self, link: &Link) -> Self {
+        self.query.offset = None;
+        self.query.before = None;
+        self.query.after = None;
+        self.next = NextPage::from(link);
         self
     }
 
@@ -108,10 +127,18 @@ impl LikesBuilder {
         match self.blog {
             Some(id) => {
                 self.client
-                    .get_with_query(&api_path(&["blog", id.as_str(), "likes"])?, &self.query)
+                    .get_page(
+                        &api_path(&["blog", id.as_str(), "likes"])?,
+                        &self.query,
+                        self.next,
+                    )
                     .await
             }
-            None => self.client.get_with_query("user/likes", &self.query).await,
+            None => {
+                self.client
+                    .get_page("user/likes", &self.query, self.next)
+                    .await
+            }
         }
     }
 }
@@ -149,5 +176,5 @@ pub struct LikesResponse {
     pub liked_count: Option<u64>,
     /// Pagination cursors
     #[serde(rename = "_links", default, skip_serializing_if = "Option::is_none")]
-    pub links: Option<crate::models::Links>,
+    pub links: Option<Links>,
 }

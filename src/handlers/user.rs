@@ -1,5 +1,7 @@
 //! User-related API endpoints
 
+use crate::models::{Link, Links};
+use crate::page::NextPage;
 use crate::path::api_path;
 use crate::{
     BlogIdentifier, CrabResult, Crabrave, EmptyResponse, User,
@@ -676,6 +678,7 @@ struct DashboardQuery {
 pub struct DashboardBuilder {
     client: Crabrave,
     query: DashboardQuery,
+    next: NextPage,
 }
 
 impl DashboardBuilder {
@@ -683,6 +686,7 @@ impl DashboardBuilder {
         Self {
             client,
             query: DashboardQuery::default(),
+            next: NextPage::default(),
         }
     }
 
@@ -722,12 +726,25 @@ impl DashboardBuilder {
         self
     }
 
+    /// Continues from a previous response, given its `links.next`
+    ///
+    /// Call it on a builder set up like the one for the first page. The link
+    /// replaces any position already set, such as an offset, and keeps the
+    /// filters. [`send`](Self::send) returns
+    /// [`CrabError::InvalidParameter`](crate::CrabError::InvalidParameter)
+    /// if the link has no query parameters.
+    pub fn next_page(mut self, link: &Link) -> Self {
+        self.query.offset = None;
+        self.next = NextPage::from(link);
+        self
+    }
+
     /// Sends the request and returns the dashboard posts in NPF format
     pub async fn send(mut self) -> CrabResult<DashboardResponse> {
         // Always request NPF format
         self.query.npf = Some(true);
         self.client
-            .get_with_query("user/dashboard", &self.query)
+            .get_page("user/dashboard", &self.query, self.next)
             .await
     }
 }
@@ -740,7 +757,7 @@ pub struct DashboardResponse {
     pub posts: Vec<crate::handlers::blog::Post>,
     /// Pagination cursors
     #[serde(rename = "_links", default, skip_serializing_if = "Option::is_none")]
-    pub links: Option<crate::models::Links>,
+    pub links: Option<Links>,
 }
 
 /// Request body for follow/unfollow operations

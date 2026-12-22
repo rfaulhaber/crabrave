@@ -103,6 +103,30 @@ async fn create_posts(crab: &Crabrave) -> Result<(), crabrave::CrabError> {
 }
 ```
 
+## Pagination
+
+List responses carry a link to the next page. Pass it to `next_page()` on a builder set up like the first one:
+
+```rust,no_run
+# async fn example(crab: crabrave::Crabrave) -> Result<(), crabrave::CrabError> {
+let posts = || crab.blogs("staff").posts().tag("art").limit(20);
+
+let mut page = posts().send().await?;
+loop {
+    for post in &page.posts {
+        println!("{:?}", post.post_url);
+    }
+    let Some(next) = page.links.and_then(|links| links.next) else {
+        break;
+    };
+    page = posts().next_page(&next).send().await?;
+}
+# Ok(())
+# }
+```
+
+Tagged posts and community members have no such link. Use `before()` and `page()` there.
+
 ## Unsupported Endpoints
 
 If Tumblr adds an endpoint that crabrave doesn't cover yet, call it with `get`, `post`, `put`, `patch` or `delete`. These add your credentials, handle rate limits and errors, and deserialize the response into your own type.

@@ -1,5 +1,7 @@
 //! Following is its own module as the list can be retrieved relative to a blog or a user. They return the same information.
 
+use crate::models::{Link, Links};
+use crate::page::NextPage;
 use crate::path::api_path;
 use crate::{Blog, BlogIdentifier, CrabResult, Crabrave};
 use serde::{Deserialize, Serialize};
@@ -20,6 +22,7 @@ pub struct FollowingBuilder {
     client: Crabrave,
     query: FollowingQuery,
     blog: Option<BlogIdentifier>,
+    next: NextPage,
 }
 
 impl FollowingBuilder {
@@ -28,6 +31,7 @@ impl FollowingBuilder {
             client,
             query: FollowingQuery::default(),
             blog: None,
+            next: NextPage::default(),
         }
     }
 
@@ -36,6 +40,7 @@ impl FollowingBuilder {
             client,
             query: FollowingQuery::default(),
             blog: Some(name.into()),
+            next: NextPage::default(),
         }
     }
 
@@ -51,6 +56,19 @@ impl FollowingBuilder {
         self
     }
 
+    /// Continues from a previous response, given its `links.next`
+    ///
+    /// Call it on a builder set up like the one for the first page. The link
+    /// replaces any position already set, such as an offset, and keeps the
+    /// filters. [`send`](Self::send) returns
+    /// [`CrabError::InvalidParameter`](crate::CrabError::InvalidParameter)
+    /// if the link has no query parameters.
+    pub fn next_page(mut self, link: &Link) -> Self {
+        self.query.offset = None;
+        self.next = NextPage::from(link);
+        self
+    }
+
     /// Sends the request and returns the followed blogs
     ///
     /// # Errors
@@ -60,12 +78,16 @@ impl FollowingBuilder {
         match self.blog {
             Some(id) => {
                 self.client
-                    .get_with_query(&api_path(&["blog", id.as_str(), "following"])?, &self.query)
+                    .get_page(
+                        &api_path(&["blog", id.as_str(), "following"])?,
+                        &self.query,
+                        self.next,
+                    )
                     .await
             }
             None => {
                 self.client
-                    .get_with_query("user/following", &self.query)
+                    .get_page("user/following", &self.query, self.next)
                     .await
             }
         }
@@ -82,5 +104,5 @@ pub struct FollowingResponse {
     pub total_blogs: u64,
     /// Pagination cursors
     #[serde(rename = "_links", default)]
-    pub links: Option<crate::models::Links>,
+    pub links: Option<Links>,
 }

@@ -1,5 +1,7 @@
 //! Blog-related API endpoints
 
+use crate::models::{Link, Links};
+use crate::page::NextPage;
 use crate::path::api_path;
 use crate::{
     Blog, BlogIdentifier, CrabError, CrabResult, Crabrave, EmptyResponse,
@@ -916,6 +918,7 @@ pub struct PostsBuilder {
     client: Crabrave,
     identifier: BlogIdentifier,
     query: PostsQuery,
+    next: NextPage,
 }
 
 impl PostsBuilder {
@@ -924,6 +927,7 @@ impl PostsBuilder {
             client,
             identifier,
             query: PostsQuery::default(),
+            next: NextPage::default(),
         }
     }
 
@@ -1009,6 +1013,18 @@ impl PostsBuilder {
         self
     }
 
+    /// Continues from a previous response, given its `links.next`
+    ///
+    /// Call it on a builder set up like the one for the first page. The link
+    /// replaces any position already set, such as an offset, and keeps the
+    /// filters. [`send`](Self::send) returns [`CrabError::InvalidParameter`]
+    /// if the link has no query parameters.
+    pub fn next_page(mut self, link: &Link) -> Self {
+        self.query.offset = None;
+        self.next = NextPage::from(link);
+        self
+    }
+
     /// Sends the request and returns the posts in NPF format
     ///
     /// # Errors
@@ -1032,7 +1048,7 @@ impl PostsBuilder {
         self.query.npf = Some(true);
         let path = api_path(&["blog", self.identifier.as_str(), "posts"])?;
         self.client
-            .get_with_query(&path, &self.query.to_pairs())
+            .get_page(&path, &self.query.to_pairs(), self.next)
             .await
     }
 }
@@ -1067,6 +1083,7 @@ pub struct QueueBuilder {
     client: Crabrave,
     identifier: BlogIdentifier,
     query: QueueQuery,
+    next: NextPage,
 }
 
 impl QueueBuilder {
@@ -1075,6 +1092,7 @@ impl QueueBuilder {
             client,
             identifier,
             query: QueueQuery::default(),
+            next: NextPage::default(),
         }
     }
 
@@ -1101,6 +1119,18 @@ impl QueueBuilder {
         self
     }
 
+    /// Continues from a previous response, given its `links.next`
+    ///
+    /// Call it on a builder set up like the one for the first page. The link
+    /// replaces any position already set, such as an offset, and keeps the
+    /// filters. [`send`](Self::send) returns [`CrabError::InvalidParameter`]
+    /// if the link has no query parameters.
+    pub fn next_page(mut self, link: &Link) -> Self {
+        self.query.offset = None;
+        self.next = NextPage::from(link);
+        self
+    }
+
     /// Sends the request and returns the queued posts in NPF format
     ///
     /// # Errors
@@ -1114,7 +1144,7 @@ impl QueueBuilder {
         // Always request NPF format
         self.query.npf = Some(true);
         let path = api_path(&["blog", self.identifier.as_str(), "posts", "queue"])?;
-        self.client.get_with_query(&path, &self.query).await
+        self.client.get_page(&path, &self.query, self.next).await
     }
 }
 
@@ -1126,7 +1156,7 @@ pub struct QueueResponse {
     pub posts: Vec<Post>,
     /// Pagination cursors
     #[serde(rename = "_links", default, skip_serializing_if = "Option::is_none")]
-    pub links: Option<crate::models::Links>,
+    pub links: Option<Links>,
 }
 
 /// Request body for reordering a post in the queue
@@ -1173,6 +1203,7 @@ pub struct DraftsBuilder {
     client: Crabrave,
     identifier: BlogIdentifier,
     query: DraftsQuery,
+    next: NextPage,
 }
 
 impl DraftsBuilder {
@@ -1181,6 +1212,7 @@ impl DraftsBuilder {
             client,
             identifier,
             query: DraftsQuery::default(),
+            next: NextPage::default(),
         }
     }
 
@@ -1203,6 +1235,18 @@ impl DraftsBuilder {
         self
     }
 
+    /// Continues from a previous response, given its `links.next`
+    ///
+    /// Call it on a builder set up like the one for the first page. The link
+    /// replaces any position already set, such as an offset, and keeps the
+    /// filters. [`send`](Self::send) returns [`CrabError::InvalidParameter`]
+    /// if the link has no query parameters.
+    pub fn next_page(mut self, link: &Link) -> Self {
+        self.query.before_id = None;
+        self.next = NextPage::from(link);
+        self
+    }
+
     /// Sends the request and returns the draft posts in NPF format
     ///
     /// # Errors
@@ -1216,7 +1260,7 @@ impl DraftsBuilder {
         // Always request NPF format
         self.query.npf = Some(true);
         let path = api_path(&["blog", self.identifier.as_str(), "posts", "draft"])?;
-        self.client.get_with_query(&path, &self.query).await
+        self.client.get_page(&path, &self.query, self.next).await
     }
 }
 
@@ -1228,7 +1272,7 @@ pub struct DraftsResponse {
     pub posts: Vec<Post>,
     /// Pagination cursors
     #[serde(rename = "_links", default, skip_serializing_if = "Option::is_none")]
-    pub links: Option<crate::models::Links>,
+    pub links: Option<Links>,
 }
 
 /// Query parameters for fetching submission posts
@@ -1280,6 +1324,7 @@ pub struct SubmissionBuilder {
     client: Crabrave,
     identifier: BlogIdentifier,
     query: SubmissionQuery,
+    next: NextPage,
 }
 
 impl SubmissionBuilder {
@@ -1288,6 +1333,7 @@ impl SubmissionBuilder {
             client,
             identifier,
             query: SubmissionQuery::default(),
+            next: NextPage::default(),
         }
     }
 
@@ -1308,6 +1354,18 @@ impl SubmissionBuilder {
         self
     }
 
+    /// Continues from a previous response, given its `links.next`
+    ///
+    /// Call it on a builder set up like the one for the first page. The link
+    /// replaces any position already set, such as an offset, and keeps the
+    /// filters. [`send`](Self::send) returns [`CrabError::InvalidParameter`]
+    /// if the link has no query parameters.
+    pub fn next_page(mut self, link: &Link) -> Self {
+        self.query.offset = None;
+        self.next = NextPage::from(link);
+        self
+    }
+
     /// Sends the request and returns the submission posts in NPF format
     ///
     /// # Errors
@@ -1321,7 +1379,7 @@ impl SubmissionBuilder {
         // Always request NPF format
         self.query.npf = Some(true);
         let path = api_path(&["blog", self.identifier.as_str(), "posts", "submission"])?;
-        self.client.get_with_query(&path, &self.query).await
+        self.client.get_page(&path, &self.query, self.next).await
     }
 }
 
@@ -1333,7 +1391,7 @@ pub struct SubmissionResponse {
     pub posts: Vec<Post>,
     /// Pagination cursors
     #[serde(rename = "_links", default, skip_serializing_if = "Option::is_none")]
-    pub links: Option<crate::models::Links>,
+    pub links: Option<Links>,
 }
 
 /// Types of notifications that can be filtered
@@ -1467,23 +1525,6 @@ pub struct Notification {
     pub reply_text: Option<String>,
 }
 
-/// Pagination links for notifications
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct NotificationLinks {
-    /// Link to fetch the next page of notifications
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub next: Option<NotificationNextLink>,
-}
-
-/// Next page link structure
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct NotificationNextLink {
-    /// The href for the next page (contains query parameters)
-    pub href: String,
-}
-
 /// Response from the notifications endpoint
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -1492,7 +1533,7 @@ pub struct NotificationsResponse {
     pub notifications: Vec<Notification>,
     /// Pagination links
     #[serde(rename = "_links", default, skip_serializing_if = "Option::is_none")]
-    pub links: Option<NotificationLinks>,
+    pub links: Option<Links>,
 }
 
 /// Query parameters for fetching notifications
@@ -1572,6 +1613,7 @@ pub struct NotificationsBuilder {
     client: Crabrave,
     identifier: BlogIdentifier,
     query: NotificationsQuery,
+    next: NextPage,
 }
 
 impl NotificationsBuilder {
@@ -1580,6 +1622,7 @@ impl NotificationsBuilder {
             client,
             identifier,
             query: NotificationsQuery::default(),
+            next: NextPage::default(),
         }
     }
 
@@ -1639,6 +1682,18 @@ impl NotificationsBuilder {
         self
     }
 
+    /// Continues from a previous response, given its `links.next`
+    ///
+    /// Call it on a builder set up like the one for the first page. The link
+    /// replaces any position already set, such as an offset, and keeps the
+    /// filters. [`send`](Self::send) returns [`CrabError::InvalidParameter`]
+    /// if the link has no query parameters.
+    pub fn next_page(mut self, link: &Link) -> Self {
+        self.query.before = None;
+        self.next = NextPage::from(link);
+        self
+    }
+
     /// Sends the request and returns the notifications
     ///
     /// # Errors
@@ -1651,7 +1706,7 @@ impl NotificationsBuilder {
     pub async fn send(self) -> CrabResult<NotificationsResponse> {
         let path = api_path(&["blog", self.identifier.as_str(), "notifications"])?;
         self.client
-            .get_with_query(&path, &self.query.to_pairs())
+            .get_page(&path, &self.query.to_pairs(), self.next)
             .await
     }
 }
@@ -1743,60 +1798,6 @@ pub struct Note {
     pub added_text: Option<String>,
 }
 
-/// Pagination links for notes
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct NoteLinks {
-    /// Link to fetch the next page of notes
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub next: Option<NoteNextLink>,
-}
-
-/// Next page link structure for notes
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct NoteNextLink {
-    /// Query parameters for the next page
-    pub query_params: NoteNextQueryParams,
-}
-
-/// Query parameters embedded in next link
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct NoteNextQueryParams {
-    /// Post ID
-    pub id: String,
-    /// Mode for the next request
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub mode: Option<String>,
-    /// Timestamp before which to fetch notes
-    #[serde(deserialize_with = "deserialize_timestamp_as_string")]
-    pub before_timestamp: String,
-}
-
-/// Deserializes `before_timestamp` as a string.
-///
-/// The live Tumblr API returns this value quoted (e.g. `"1785363201"`) inside
-/// `_links.next.query_params`, but older captures/number forms are tolerated
-/// by coercing a JSON integer to its decimal string.
-fn deserialize_timestamp_as_string<'de, D>(deserializer: D) -> Result<String, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum StringOrInt {
-        String(String),
-        Int(i64),
-    }
-
-    let value = StringOrInt::deserialize(deserializer)?;
-    Ok(match value {
-        StringOrInt::String(s) => s,
-        StringOrInt::Int(i) => i.to_string(),
-    })
-}
-
 /// Deserializes a Unix timestamp as whole seconds, truncating away any
 /// sub-second precision.
 ///
@@ -1866,7 +1867,7 @@ pub struct NotesResponse {
     pub total_reblogs: Option<u64>,
     /// Pagination links
     #[serde(rename = "_links", default, skip_serializing_if = "Option::is_none")]
-    pub links: Option<NoteLinks>,
+    pub links: Option<Links>,
 }
 
 /// Query parameters for fetching notes
@@ -1932,6 +1933,7 @@ pub struct NotesBuilder {
     client: Crabrave,
     identifier: BlogIdentifier,
     query: NotesQuery,
+    next: NextPage,
 }
 
 impl NotesBuilder {
@@ -1944,6 +1946,7 @@ impl NotesBuilder {
                 mode: None,
                 before_timestamp: None,
             },
+            next: NextPage::default(),
         }
     }
 
@@ -1968,6 +1971,18 @@ impl NotesBuilder {
         self
     }
 
+    /// Continues from a previous response, given its `links.next`
+    ///
+    /// Call it on a builder set up like the one for the first page. The link
+    /// replaces any position already set, such as an offset, and keeps the
+    /// filters. [`send`](Self::send) returns [`CrabError::InvalidParameter`]
+    /// if the link has no query parameters.
+    pub fn next_page(mut self, link: &Link) -> Self {
+        self.query.before_timestamp = None;
+        self.next = NextPage::from(link);
+        self
+    }
+
     /// Sends the request and returns the notes
     ///
     /// # Errors
@@ -1979,7 +1994,7 @@ impl NotesBuilder {
     /// - API returns an error
     pub async fn send(self) -> CrabResult<NotesResponse> {
         let path = api_path(&["blog", self.identifier.as_str(), "notes"])?;
-        self.client.get_with_query(&path, &self.query).await
+        self.client.get_page(&path, &self.query, self.next).await
     }
 }
 
@@ -2027,6 +2042,7 @@ pub struct PagesBuilder {
     client: Crabrave,
     identifier: BlogIdentifier,
     query: PagesQuery,
+    next: NextPage,
 }
 
 impl PagesBuilder {
@@ -2035,6 +2051,7 @@ impl PagesBuilder {
             client,
             identifier,
             query: PagesQuery::default(),
+            next: NextPage::default(),
         }
     }
 
@@ -2050,6 +2067,18 @@ impl PagesBuilder {
         self
     }
 
+    /// Continues from a previous response, given its `links.next`
+    ///
+    /// Call it on a builder set up like the one for the first page. The link
+    /// replaces any position already set, such as an offset, and keeps the
+    /// filters. [`send`](Self::send) returns [`CrabError::InvalidParameter`]
+    /// if the link has no query parameters.
+    pub fn next_page(mut self, link: &Link) -> Self {
+        self.query.offset = None;
+        self.next = NextPage::from(link);
+        self
+    }
+
     /// Sends the request and returns the pages
     ///
     /// # Errors
@@ -2061,7 +2090,7 @@ impl PagesBuilder {
     /// - API returns an error
     pub async fn send(self) -> CrabResult<PagesResponse> {
         let path = api_path(&["blog", self.identifier.as_str(), "pages"])?;
-        self.client.get_with_query(&path, &self.query).await
+        self.client.get_page(&path, &self.query, self.next).await
     }
 }
 
@@ -2073,7 +2102,7 @@ pub struct PagesResponse {
     pub pages: Vec<BlogPage>,
     /// Pagination cursors
     #[serde(rename = "_links", default, skip_serializing_if = "Option::is_none")]
-    pub links: Option<crate::models::Links>,
+    pub links: Option<Links>,
 }
 
 /// Response from the single page endpoint
@@ -2115,7 +2144,7 @@ pub struct PostsResponse {
     pub blog: Option<Blog>,
     /// Pagination cursors
     #[serde(rename = "_links", default, skip_serializing_if = "Option::is_none")]
-    pub links: Option<crate::models::Links>,
+    pub links: Option<Links>,
 }
 
 /// Represents a Tumblr post in NPF (Neue Post Format)
@@ -2398,6 +2427,7 @@ pub struct BlocksBuilder {
     client: Crabrave,
     identifier: BlogIdentifier,
     query: BlocksQuery,
+    next: NextPage,
 }
 
 impl BlocksBuilder {
@@ -2406,6 +2436,7 @@ impl BlocksBuilder {
             client,
             identifier: identifier.into(),
             query: BlocksQuery::default(),
+            next: NextPage::default(),
         }
     }
 
@@ -2419,9 +2450,21 @@ impl BlocksBuilder {
         self
     }
 
+    /// Continues from a previous response, given its `links.next`
+    ///
+    /// Call it on a builder set up like the one for the first page. The link
+    /// replaces any position already set, such as an offset, and keeps the
+    /// filters. [`send`](Self::send) returns [`CrabError::InvalidParameter`]
+    /// if the link has no query parameters.
+    pub fn next_page(mut self, link: &Link) -> Self {
+        self.query.offset = None;
+        self.next = NextPage::from(link);
+        self
+    }
+
     pub async fn send(self) -> CrabResult<BlocksResponse> {
         let path = api_path(&["blog", self.identifier.as_str(), "blocks"])?;
-        self.client.get_with_query(&path, &self.query).await
+        self.client.get_page(&path, &self.query, self.next).await
     }
 }
 
@@ -2445,7 +2488,7 @@ pub struct BlockedBlog {
 pub struct BlocksResponse {
     pub blocked_tumblelogs: Vec<BlockedBlog>,
     #[serde(rename = "_links", default, skip_serializing_if = "Option::is_none")]
-    pub links: Option<crate::models::Links>,
+    pub links: Option<Links>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -2471,6 +2514,7 @@ pub struct FollowersBuilder {
     client: Crabrave,
     identifier: BlogIdentifier,
     query: FollowersQuery,
+    next: NextPage,
 }
 
 #[derive(Serialize, Default)]
@@ -2485,7 +2529,7 @@ pub struct FollowersResponse {
     pub total_users: u64,
     pub users: Vec<FollowerUser>,
     #[serde(rename = "_links", default)]
-    pub links: Option<crate::models::Links>,
+    pub links: Option<Links>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -2503,6 +2547,7 @@ impl FollowersBuilder {
             client,
             identifier: identifier.into(),
             query: FollowersQuery::default(),
+            next: NextPage::default(),
         }
     }
 
@@ -2516,9 +2561,21 @@ impl FollowersBuilder {
         self
     }
 
+    /// Continues from a previous response, given its `links.next`
+    ///
+    /// Call it on a builder set up like the one for the first page. The link
+    /// replaces any position already set, such as an offset, and keeps the
+    /// filters. [`send`](Self::send) returns [`CrabError::InvalidParameter`]
+    /// if the link has no query parameters.
+    pub fn next_page(mut self, link: &Link) -> Self {
+        self.query.offset = None;
+        self.next = NextPage::from(link);
+        self
+    }
+
     pub async fn send(self) -> CrabResult<FollowersResponse> {
         let path = api_path(&["blog", self.identifier.as_str(), "followers"])?;
-        self.client.get_with_query(&path, &self.query).await
+        self.client.get_page(&path, &self.query, self.next).await
     }
 }
 
