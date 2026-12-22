@@ -66,7 +66,12 @@ impl Blogs {
         self.client.get(&path).await
     }
 
-    /// Gets the avatar URL for the blog
+    /// Gets the blog's avatar
+    ///
+    /// Tumblr redirects this endpoint to the stored image and the client
+    /// follows the redirect, so the result is normally
+    /// [`AvatarResponse::ImageData`]. [`AvatarResponse::ImageUrl`] is returned
+    /// only if the API answers with JSON instead.
     ///
     /// # Arguments
     ///
@@ -87,6 +92,11 @@ impl Blogs {
     /// # Ok(())
     /// # }
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CrabError::Api`](crate::CrabError::Api) with the HTTP status
+    /// for any non-2xx response, whatever its content type.
     pub async fn avatar(&self, size: Option<u16>) -> CrabResult<AvatarResponse> {
         let path = if let Some(size) = size {
             format!("blog/{}/avatar/{}", self.identifier.as_str(), size)
