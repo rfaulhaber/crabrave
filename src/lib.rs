@@ -520,7 +520,7 @@ impl Crabrave {
         method: reqwest::Method,
         path: &str,
         body: &B,
-        media_sources: std::collections::HashMap<String, media::MediaSource>,
+        media_sources: Vec<(String, media::MediaSource)>,
     ) -> CrabResult<T>
     where
         T: serde::de::DeserializeOwned,
@@ -535,7 +535,10 @@ impl Crabrave {
         let json_str = serde_json::to_string(body).map_err(|e| {
             CrabError::InvalidRequest(format!("failed to serialize request body: {e}"))
         })?;
-        form = form.text("json", json_str);
+        let json_part = reqwest::multipart::Part::text(json_str)
+            .mime_str("application/json")
+            .map_err(|e| CrabError::InvalidRequest(format!("failed to build JSON part: {e}")))?;
+        form = form.part("json", json_part);
 
         // Add media parts
         for (identifier, source) in media_sources {
@@ -564,7 +567,7 @@ impl Crabrave {
         &self,
         path: &str,
         body: &B,
-        media_sources: std::collections::HashMap<String, media::MediaSource>,
+        media_sources: Vec<(String, media::MediaSource)>,
     ) -> CrabResult<T>
     where
         T: serde::de::DeserializeOwned,
@@ -579,7 +582,7 @@ impl Crabrave {
         &self,
         path: &str,
         body: &B,
-        media_sources: std::collections::HashMap<String, media::MediaSource>,
+        media_sources: Vec<(String, media::MediaSource)>,
     ) -> CrabResult<T>
     where
         T: serde::de::DeserializeOwned,

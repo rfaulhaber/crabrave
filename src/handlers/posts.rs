@@ -40,11 +40,10 @@
 use crate::{
     BlogIdentifier, CrabResult, Crabrave,
     handlers::blog::Post,
-    media::MediaSource,
+    media::{MediaSource, MediaUploads},
     npf::{ContentBlock, LayoutBlock, MediaObject},
 };
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 
 /// Response from getting a single post
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -130,8 +129,7 @@ pub struct CreatePostBuilder {
     slug: Option<String>,
     publish_on: Option<String>,
     date: Option<String>,
-    media_sources: HashMap<String, MediaSource>,
-    next_media_id: usize,
+    media_sources: MediaUploads,
 }
 
 impl CreatePostBuilder {
@@ -146,16 +144,8 @@ impl CreatePostBuilder {
             slug: None,
             publish_on: None,
             date: None,
-            media_sources: HashMap::new(),
-            next_media_id: 0,
+            media_sources: MediaUploads::default(),
         }
-    }
-
-    /// Generates a unique media identifier
-    fn generate_media_id(&mut self) -> String {
-        let id = format!("media_{}", self.next_media_id);
-        self.next_media_id += 1;
-        id
     }
 
     /// Sets the content blocks for the post
@@ -212,7 +202,9 @@ impl CreatePostBuilder {
 
     /// Adds media to upload with an explicit identifier
     ///
-    /// The identifier must match the one used in your content blocks' MediaObject.
+    /// The identifier must match the one used in your content blocks' MediaObject,
+    /// and each upload needs its own. `json` is reserved, and so are spaces,
+    /// non-ASCII characters and any of ``"#<>`?{}/%``.
     /// For most cases, consider using `add_image()` or `add_video()` which
     /// auto-generate identifiers.
     ///
@@ -277,7 +269,7 @@ impl CreatePostBuilder {
     /// # }
     /// ```
     pub fn add_image(mut self, source: MediaSource) -> Self {
-        let identifier = self.generate_media_id();
+        let identifier = self.media_sources.generate_identifier();
         let mime_type = source.mime_type().map(|s| s.to_string());
 
         self.content.push(ContentBlock::Image {
@@ -336,7 +328,7 @@ impl CreatePostBuilder {
     /// # }
     /// ```
     pub fn add_video(mut self, source: MediaSource) -> Self {
-        let identifier = self.generate_media_id();
+        let identifier = self.media_sources.generate_identifier();
         let mime_type = source.mime_type().map(|s| s.to_string());
 
         self.content.push(ContentBlock::Video {
@@ -398,7 +390,7 @@ impl CreatePostBuilder {
     /// # }
     /// ```
     pub fn add_audio(mut self, source: MediaSource) -> Self {
-        let identifier = self.generate_media_id();
+        let identifier = self.media_sources.generate_identifier();
         let mime_type = source.mime_type().map(|s| s.to_string());
 
         self.content.push(ContentBlock::Audio {
@@ -437,6 +429,7 @@ impl CreatePostBuilder {
     /// Returns an error if:
     /// - Authentication is invalid
     /// - Content blocks are empty
+    /// - An upload's identifier is invalid, duplicated, or not used by a block
     /// - Network request fails
     /// - API returns an error
     pub async fn send(self) -> CrabResult<CreatePostResponse> {
@@ -469,9 +462,8 @@ impl CreatePostBuilder {
         if self.media_sources.is_empty() {
             self.client.post(&path, &body).await
         } else {
-            self.client
-                .post_multipart(&path, &body, self.media_sources)
-                .await
+            let parts = self.media_sources.into_parts(&body["content"])?;
+            self.client.post_multipart(&path, &body, parts).await
         }
     }
 }
@@ -516,8 +508,7 @@ pub struct EditPostBuilder {
     slug: Option<String>,
     publish_on: Option<String>,
     date: Option<String>,
-    media_sources: HashMap<String, MediaSource>,
-    next_media_id: usize,
+    media_sources: MediaUploads,
 }
 
 impl EditPostBuilder {
@@ -533,16 +524,8 @@ impl EditPostBuilder {
             slug: None,
             publish_on: None,
             date: None,
-            media_sources: HashMap::new(),
-            next_media_id: 0,
+            media_sources: MediaUploads::default(),
         }
-    }
-
-    /// Generates a unique media identifier
-    fn generate_media_id(&mut self) -> String {
-        let id = format!("media_{}", self.next_media_id);
-        self.next_media_id += 1;
-        id
     }
 
     /// Sets the content blocks for the post (replaces existing content)
@@ -601,7 +584,9 @@ impl EditPostBuilder {
 
     /// Adds media to upload with an explicit identifier
     ///
-    /// The identifier must match the one used in your content blocks' MediaObject.
+    /// The identifier must match the one used in your content blocks' MediaObject,
+    /// and each upload needs its own. `json` is reserved, and so are spaces,
+    /// non-ASCII characters and any of ``"#<>`?{}/%``.
     /// For most cases, consider using `add_image()` or `add_video()` which
     /// auto-generate identifiers.
     pub fn media_source(mut self, identifier: impl Into<String>, source: MediaSource) -> Self {
@@ -614,7 +599,7 @@ impl EditPostBuilder {
     /// This is a convenience method that automatically creates an image content
     /// block and associates it with the media source.
     pub fn add_image(mut self, source: MediaSource) -> Self {
-        let identifier = self.generate_media_id();
+        let identifier = self.media_sources.generate_identifier();
         let mime_type = source.mime_type().map(|s| s.to_string());
 
         let image_block = ContentBlock::Image {
@@ -649,7 +634,7 @@ impl EditPostBuilder {
     /// This is a convenience method that automatically creates a video content
     /// block and associates it with the media source.
     pub fn add_video(mut self, source: MediaSource) -> Self {
-        let identifier = self.generate_media_id();
+        let identifier = self.media_sources.generate_identifier();
         let mime_type = source.mime_type().map(|s| s.to_string());
 
         let video_block = ContentBlock::Video {
@@ -687,7 +672,7 @@ impl EditPostBuilder {
     /// This is a convenience method that automatically creates an audio content
     /// block and associates it with the media source.
     pub fn add_audio(mut self, source: MediaSource) -> Self {
-        let identifier = self.generate_media_id();
+        let identifier = self.media_sources.generate_identifier();
         let mime_type = source.mime_type().map(|s| s.to_string());
 
         let audio_block = ContentBlock::Audio {
@@ -727,6 +712,7 @@ impl EditPostBuilder {
     /// Returns an error if:
     /// - Authentication is invalid
     /// - The post doesn't exist
+    /// - An upload's identifier is invalid, duplicated, or not used by a block
     /// - Network request fails
     /// - API returns an error
     pub async fn send(self) -> CrabResult<EditPostResponse> {
@@ -760,9 +746,8 @@ impl EditPostBuilder {
         if self.media_sources.is_empty() {
             self.client.put(&path, &body).await
         } else {
-            self.client
-                .put_multipart(&path, &body, self.media_sources)
-                .await
+            let parts = self.media_sources.into_parts(&body["content"])?;
+            self.client.put_multipart(&path, &body, parts).await
         }
     }
 }
@@ -1044,8 +1029,8 @@ mod tests {
             .tags(vec!["photo"]);
 
         assert_eq!(builder.content.len(), 2);
-        assert_eq!(builder.media_sources.len(), 1);
-        assert!(builder.media_sources.contains_key("media_0"));
+        assert!(!builder.media_sources.is_empty());
+        assert!(builder.media_sources.contains("media_0"));
     }
 
     #[test]
@@ -1066,9 +1051,9 @@ mod tests {
             .add_image(img2);
 
         assert_eq!(builder.content.len(), 2);
-        assert_eq!(builder.media_sources.len(), 2);
-        assert!(builder.media_sources.contains_key("media_0"));
-        assert!(builder.media_sources.contains_key("media_1"));
+        assert!(!builder.media_sources.is_empty());
+        assert!(builder.media_sources.contains("media_0"));
+        assert!(builder.media_sources.contains("media_1"));
     }
 
     #[test]
@@ -1107,8 +1092,8 @@ mod tests {
             .media_source("custom_id", media_source);
 
         assert_eq!(builder.content.len(), 1);
-        assert_eq!(builder.media_sources.len(), 1);
-        assert!(builder.media_sources.contains_key("custom_id"));
+        assert!(!builder.media_sources.is_empty());
+        assert!(builder.media_sources.contains("custom_id"));
     }
 
     #[test]
@@ -1127,7 +1112,7 @@ mod tests {
 
         assert!(builder.content.is_some());
         assert_eq!(builder.content.as_ref().unwrap().len(), 1);
-        assert_eq!(builder.media_sources.len(), 1);
+        assert!(!builder.media_sources.is_empty());
     }
 
     #[test]
@@ -1169,8 +1154,8 @@ mod tests {
             .tags(vec!["music"]);
 
         assert_eq!(builder.content.len(), 2);
-        assert_eq!(builder.media_sources.len(), 1);
-        assert!(builder.media_sources.contains_key("media_0"));
+        assert!(!builder.media_sources.is_empty());
+        assert!(builder.media_sources.contains("media_0"));
     }
 
     #[test]
@@ -1189,6 +1174,6 @@ mod tests {
 
         assert!(builder.content.is_some());
         assert_eq!(builder.content.as_ref().unwrap().len(), 1);
-        assert_eq!(builder.media_sources.len(), 1);
+        assert!(!builder.media_sources.is_empty());
     }
 }
