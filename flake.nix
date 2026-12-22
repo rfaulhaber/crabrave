@@ -49,6 +49,8 @@
             version = cargoToml.package.version;
             src = ./.;
             cargoLock.lockFile = ./Cargo.lock;
+            # The tests build HTTP clients, which fail to initialize without CA certificates.
+            nativeCheckInputs = [pkgs.cacert];
           };
           default = self'.packages.${projectName};
         };

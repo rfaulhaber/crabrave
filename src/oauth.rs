@@ -7,7 +7,7 @@ use crate::{CrabError, CrabResult, DEFAULT_USER_AGENT, OAUTH_AUTHORIZE_URL, OAUT
 use oauth2::basic::BasicClient;
 use oauth2::{
     AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, EndpointNotSet, EndpointSet,
-    RedirectUrl, Scope, TokenResponse, TokenUrl,
+    HttpClientError, HttpRequest, HttpResponse, RedirectUrl, Scope, TokenResponse, TokenUrl,
 };
 use std::collections::HashMap;
 
@@ -194,7 +194,7 @@ impl OAuth2Config {
         let token_result = self
             .basic_client()
             .exchange_code(AuthorizationCode::new(code.into()))
-            .request_async(&self.http_client)
+            .request_async(&|request| send_token_request(self.http_client.clone(), request))
             .await
             .map_err(|e| CrabError::Auth(format!("Token exchange failed: {}", e)))?;
 
@@ -237,7 +237,7 @@ impl OAuth2Config {
         let token_result = self
             .basic_client()
             .exchange_refresh_token(&oauth2::RefreshToken::new(refresh_token.into()))
-            .request_async(&self.http_client)
+            .request_async(&|request| send_token_request(self.http_client.clone(), request))
             .await
             .map_err(|e| CrabError::Auth(format!("Token refresh failed: {}", e)))?;
 
@@ -247,6 +247,29 @@ impl OAuth2Config {
             expires_in: token_result.expires_in().map(|d| d.as_secs()),
         })
     }
+}
+
+/// Sends an `oauth2` token request through crabrave's HTTP client.
+///
+/// `oauth2` only implements its client trait for the reqwest version it was built
+/// against (0.12), so its requests and responses are converted here instead.
+async fn send_token_request(
+    client: reqwest::Client,
+    request: HttpRequest,
+) -> Result<HttpResponse, HttpClientError<reqwest::Error>> {
+    let response = client
+        .execute(request.try_into().map_err(Box::new)?)
+        .await
+        .map_err(Box::new)?;
+
+    let status = response.status();
+    let headers = response.headers().clone();
+    let body = response.bytes().await.map_err(Box::new)?.to_vec();
+
+    let mut token_response = HttpResponse::new(body);
+    *token_response.status_mut() = status;
+    *token_response.headers_mut() = headers;
+    Ok(token_response)
 }
 
 /// OAuth2 token information
@@ -318,6 +341,87 @@ pub fn parse_callback(callback_url: &str) -> CrabResult<HashMap<String, String>>
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
+    use wiremock::matchers::{body_string_contains, header, method};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    fn test_config() -> OAuth2Config {
+        OAuth2Config::new(
+            "key",
+            "secret",
+            "http://localhost/callback",
+            vec![OAuthScope::Basic],
+        )
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn test_token_request_round_trip() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(header("user-agent", DEFAULT_USER_AGENT))
+            .and(header("content-type", "application/x-www-form-urlencoded"))
+            .and(body_string_contains("grant_type=authorization_code"))
+            .and(body_string_contains("code=the_code"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "access_token": "access",
+                "refresh_token": "refresh",
+                "token_type": "bearer",
+                "expires_in": 2520,
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let config = test_config();
+        let token = config
+            .basic_client()
+            .set_token_uri(TokenUrl::new(server.uri()).unwrap())
+            .exchange_code(AuthorizationCode::new("the_code".to_string()))
+            .request_async(&|request| send_token_request(config.http_client.clone(), request))
+            .await
+            .unwrap();
+
+        assert_eq!(token.access_token().secret(), "access");
+        assert_eq!(token.refresh_token().unwrap().secret(), "refresh");
+        assert_eq!(token.expires_in().unwrap().as_secs(), 2520);
+    }
+
+    #[tokio::test]
+    async fn test_token_request_preserves_error_response() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(400).set_body_json(serde_json::json!({
+                "error": "invalid_grant",
+                "error_description": "Code has expired",
+            })))
+            .mount(&server)
+            .await;
+
+        let config = test_config();
+        let error = config
+            .basic_client()
+            .set_token_uri(TokenUrl::new(server.uri()).unwrap())
+            .exchange_code(AuthorizationCode::new("stale".to_string()))
+            .request_async(&|request| send_token_request(config.http_client.clone(), request))
+            .await
+            .unwrap_err();
+
+        let oauth2::RequestTokenError::ServerResponse(response) = error else {
+            panic!("expected the server's OAuth error, got {error:?}");
+        };
+        assert_eq!(
+            response.error_description().map(String::as_str),
+            Some("Code has expired")
+        );
+    }
+
+    #[test]
+    fn test_token_futures_are_send() {
+        fn assert_send<T: Send>(_: &T) {}
+        let config = test_config();
+        assert_send(&config.exchange_code("code"));
+        assert_send(&config.refresh_access_token("token"));
+    }
 
     #[test]
     fn test_oauth_config_creation() {
