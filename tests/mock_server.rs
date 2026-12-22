@@ -1718,7 +1718,7 @@ async fn test_npf_post_creation() {
     let result = client
         .blogs("myblog")
         .create_post()
-        .add_block(crabrave::npf::ContentBlock::heading("My Title", 1))
+        .add_block(crabrave::npf::ContentBlock::heading("My Title"))
         .add_block(crabrave::npf::ContentBlock::text("Body text"))
         .tags(vec!["npf"])
         .send()
@@ -1807,7 +1807,7 @@ async fn test_npf_post_creation_queued() {
         .blogs(TEST_BLOG_NAME)
         .create_post()
         .content(vec![
-            crabrave::npf::ContentBlock::heading("Scheduled Post", 1),
+            crabrave::npf::ContentBlock::heading("Scheduled Post"),
             crabrave::npf::ContentBlock::text("This will be posted later"),
         ])
         .state("queue")
@@ -1842,7 +1842,7 @@ async fn test_npf_post_creation_with_slug() {
     let result = client
         .blogs(TEST_BLOG_NAME)
         .create_post()
-        .add_block(crabrave::npf::ContentBlock::heading("Custom URL Post", 1))
+        .add_block(crabrave::npf::ContentBlock::heading("Custom URL Post"))
         .add_block(crabrave::npf::ContentBlock::text(
             "This post has a custom URL slug",
         ))
@@ -2434,7 +2434,7 @@ async fn test_edit_post_npf() {
         .post("123456")
         .edit()
         .content(vec![
-            crabrave::npf::ContentBlock::heading("Updated Title", 1),
+            crabrave::npf::ContentBlock::heading("Updated Title"),
             crabrave::npf::ContentBlock::text("Updated body content"),
         ])
         .tags(vec!["updated", "edited"])
@@ -2585,7 +2585,7 @@ async fn test_reblog_post_with_npf_content() {
         .blogs(TEST_BLOG_NAME)
         .reblog("parent-blog-uuid", "original-post-id", "reblogkey123")
         .content(vec![
-            crabrave::npf::ContentBlock::heading("My thoughts", 1),
+            crabrave::npf::ContentBlock::heading("My thoughts"),
             crabrave::npf::ContentBlock::text("This is a really interesting post!"),
             crabrave::npf::ContentBlock::text("I have more to say about it."),
         ])

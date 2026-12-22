@@ -63,15 +63,14 @@ proptest! {
         }
     }
 
-    /// Test heading blocks with various levels and content
+    /// Test heading and subheading blocks with various content
     #[test]
-    fn fuzz_npf_heading_block(text in ".*", level in 1u8..=2u8) {
+    fn fuzz_npf_heading_block(text in ".*") {
         use crabrave::npf::ContentBlock;
 
-        let block = ContentBlock::heading(&text, level);
-
-        let json = serde_json::to_string(&block);
-        prop_assert!(json.is_ok());
+        for block in [ContentBlock::heading(&text), ContentBlock::subheading(&text)] {
+            prop_assert!(serde_json::to_string(&block).is_ok());
+        }
     }
 
     /// Test link blocks with various URLs
