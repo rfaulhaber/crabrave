@@ -508,7 +508,9 @@ impl Blogs {
     ///     .send()
     ///     .await?;
     ///
-    /// println!("Total notes: {}", notes.total_notes);
+    /// if let Some(total) = notes.total_notes {
+    ///     println!("Total notes: {total}");
+    /// }
     ///
     /// // Get only likes
     /// let likes = crab.blogs("my-blog")
@@ -1812,9 +1814,11 @@ pub struct NotesResponse {
     /// only)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rollup_notes: Vec<RollupNoteGroup>,
-    /// Total note count
-    #[serde(default)]
-    pub total_notes: u64,
+    /// Total note count, when the API reports one
+    ///
+    /// `reblogs_with_tags` mode omits it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_notes: Option<u64>,
     /// Total likes count (conversation mode)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub total_likes: Option<u64>,
@@ -1861,7 +1865,9 @@ struct NotesQuery {
 ///     .send()
 ///     .await?;
 ///
-/// println!("Total notes: {}", notes.total_notes);
+/// if let Some(total) = notes.total_notes {
+///     println!("Total notes: {total}");
+/// }
 ///
 /// // Get only likes
 /// let likes = crab.blogs("my-blog")
@@ -2058,9 +2064,9 @@ pub struct BlogPage {
 pub struct PostsResponse {
     /// List of posts
     pub posts: Vec<Post>,
-    /// Total number of posts in the blog
-    #[serde(default)]
-    pub total_posts: u64,
+    /// Total number of posts in the blog, when the API reports one
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_posts: Option<u64>,
     /// Information about the blog (optional)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub blog: Option<Blog>,
