@@ -55,6 +55,7 @@ fn upload_object(identifier: &str, source: &MediaSource) -> MediaObject {
 
 /// Response from getting a single post
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PostResponse {
     /// The requested post
     pub post: Post,
@@ -65,6 +66,7 @@ pub struct PostResponse {
 /// The live API returns `id` as a JSON number here (unlike post creation,
 /// which returns a string), alongside a redundant `id_string`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct DeleteResponse {
     /// Post ID that was deleted
     #[serde(
@@ -80,6 +82,7 @@ pub struct DeleteResponse {
 
 /// Response from creating a post
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct CreatePostResponse {
     /// ID of the created post
     pub id: String,
@@ -87,6 +90,7 @@ pub struct CreatePostResponse {
 
 /// Response from muting a post's notifications
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct MuteResponse {
     /// Whether the post is now muted
     #[serde(default)]
@@ -621,6 +625,7 @@ impl EditPostBuilder {
 
 /// Response from editing a post
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct EditPostResponse {
     /// ID of the edited post
     #[serde(default)]

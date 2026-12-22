@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 /// All Tumblr API responses follow this structure with metadata
 /// in the `meta` field and the actual response data in the `response` field.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ApiResponse<T> {
     /// Response metadata including status code and message
     pub meta: Meta,
@@ -23,6 +24,7 @@ pub struct ApiResponse<T> {
 
 /// Response metadata returned by the API
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Meta {
     /// HTTP status code
     pub status: u16,

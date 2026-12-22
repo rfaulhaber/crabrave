@@ -134,7 +134,7 @@ async fn print_blog_name(crab: &Crabrave) {
         Err(CrabError::Api { status, message, .. }) => {
             println!("API error {}: {}", status, message);
         }
-        Err(CrabError::RateLimit { retry_after }) => {
+        Err(CrabError::RateLimit { retry_after, .. }) => {
             println!("Rate limited, retry after {:?}s", retry_after);
         }
         Err(e) => println!("Error: {}", e),

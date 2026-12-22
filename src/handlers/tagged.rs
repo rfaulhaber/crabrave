@@ -174,6 +174,7 @@ impl TaggedBuilder {
 
 /// Response from the tagged endpoint
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct TaggedResponse {
     /// List of posts matching the tag
     pub posts: Vec<Post>,

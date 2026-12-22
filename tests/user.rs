@@ -57,3 +57,20 @@ async fn test_user_limits_full_response() {
     assert_eq!(community_posts.limit, 500);
     assert_eq!(community_posts.remaining, 500);
 }
+
+#[test]
+fn test_user_limits_keep_unknown_categories() {
+    let sent = serde_json::json!({
+        "posts": { "description": "posts", "limit": 250, "remaining": 249, "reset_at": 1 },
+        "holograms": { "description": "holograms", "limit": 5, "remaining": 4, "reset_at": 2 },
+        "note": "a category that is not a limit"
+    });
+
+    let limits: crabrave::handlers::user::UserLimits =
+        serde_json::from_value(sent.clone()).unwrap();
+
+    assert_eq!(limits.posts.as_ref().unwrap().limit, 250);
+    assert_eq!(limits.other.len(), 2);
+    assert_eq!(limits.other["holograms"]["remaining"], 4);
+    assert_eq!(serde_json::to_value(limits).unwrap(), sent);
+}

@@ -7,6 +7,7 @@ pub type CrabResult<T> = Result<T, CrabError>;
 
 /// Errors that can occur when using the Crabrave client
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum CrabError {
     /// Missing consumer key (API key) in builder
     #[error("Missing consumer key (API key)")]
@@ -36,6 +37,7 @@ pub enum CrabError {
 
     /// API returned an error response
     #[error("API error (status {status}): {message}")]
+    #[non_exhaustive]
     Api {
         /// HTTP status code
         status: u16,
@@ -47,6 +49,7 @@ pub enum CrabError {
 
     /// Rate limit exceeded
     #[error("Rate limit exceeded{}", .retry_after.map_or_else(String::new, |secs| format!("; retry after {secs} seconds")))]
+    #[non_exhaustive]
     RateLimit {
         /// Number of seconds to wait before retrying (if provided by API)
         retry_after: Option<u64>,
@@ -116,6 +119,7 @@ impl CrabError {
 
 /// A single detailed error object from a Tumblr API error response's `errors` array
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ApiErrorDetail {
     /// Short human-readable summary of the error
     pub title: Option<String>,

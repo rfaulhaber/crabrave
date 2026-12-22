@@ -44,6 +44,9 @@ proptest = "1.9"
 unnameable_types = "deny"
 
 [lints.clippy]
+# Without `#[non_exhaustive]`, a new field or variant is a breaking change.
+exhaustive_enums = "deny"
+exhaustive_structs = "deny"
 await_holding_invalid_type = "deny"
 await_holding_lock = "deny"
 await_holding_refcell_ref = "deny"

@@ -996,6 +996,7 @@ struct RemoveMemberRequest {
 /// role-gated (admin-only or edit-context-only), so everything else is
 /// optional.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Community {
     /// Community name/handle, without the double-@ prefix
     pub name: String,
@@ -1117,6 +1118,7 @@ pub struct Community {
 
 /// The current user's pending invitation, embedded in a [`Community`]
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct CommunityInvitation {
     /// The kind of invitation, e.g. `direct`
     #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
@@ -1128,6 +1130,7 @@ pub struct CommunityInvitation {
 
 /// Editable community settings, visible to admins in the edit context
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct CommunitySettings {
     /// Whether an invite link is available for this community
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1162,6 +1165,7 @@ pub enum MemberRole {
 /// emoji grapheme (e.g. 👍); if both were somehow sent, slug takes precedence.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum Reaction {
     /// A named reaction slug, e.g. `:thumbs_up:`
     Slug(String),
@@ -1186,6 +1190,7 @@ impl Reaction {
 /// Required by the moderation endpoint; the `Other` variant carries the
 /// mandatory note the API requires when no other reason fits.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum RemovalReason {
     /// Wire value: `community_guidelines`
     CommunityGuidelines,
@@ -1229,6 +1234,7 @@ struct TimelineEnvelope {
 /// The wire format nests posts under `timeline.elements`; this type flattens
 /// that away and exposes them as `posts`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct TimelineResponse {
     /// Posts on this page of the timeline
     #[serde(rename = "elements", default)]
@@ -1240,6 +1246,7 @@ pub struct TimelineResponse {
 
 /// Pagination links for a community timeline
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct TimelineLinks {
     /// Link to fetch the next page
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1248,6 +1255,7 @@ pub struct TimelineLinks {
 
 /// Next page link for a community timeline
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct TimelineNextLink {
     /// Path (with query string) of the next page
     pub href: String,
@@ -1261,6 +1269,7 @@ pub struct TimelineNextLink {
 
 /// Query parameters embedded in a timeline next-page link
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct TimelineNextQueryParams {
     /// Opaque pagination cursor, passed to [`TimelineBuilder::cursor`]
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1269,6 +1278,7 @@ pub struct TimelineNextQueryParams {
 
 /// Response from the members endpoint
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct MembersResponse {
     /// Total number of members in the community (the API returns this as `count`)
     #[serde(rename = "count")]
@@ -1285,6 +1295,7 @@ pub struct MembersResponse {
 /// `is_admin`/`is_moderator` flags rather than a single role field. Whether
 /// the requesting user follows this member is available as `blog.followed`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct CommunityMember {
     /// Member's blog information
     #[serde(flatten)]
@@ -1311,6 +1322,7 @@ pub struct CommunityMember {
 
 /// Response from the invitations endpoint
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct InvitationsResponse {
     /// List of pending invitations, in reverse chronological order
     pub invitations: Vec<Invitation>,
@@ -1321,6 +1333,7 @@ pub struct InvitationsResponse {
 
 /// Pagination links for the invitations endpoint
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct InvitationLinks {
     /// Link to fetch the next page of invitations
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1329,6 +1342,7 @@ pub struct InvitationLinks {
 
 /// Next page link for the invitations endpoint
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct InvitationNextLink {
     /// Path (with query string) of the next page
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1343,6 +1357,7 @@ pub struct InvitationNextLink {
 
 /// Query parameters embedded in an invitations next-page link
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct InvitationNextQueryParams {
     /// Timestamp boundary for the next page, passed to
     /// [`InvitationsBuilder::before`]
@@ -1378,6 +1393,7 @@ where
 
 /// A pending community invitation
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct Invitation {
     /// Blog that sent the invitation
     pub sender: CondensedBlog,
@@ -1391,6 +1407,7 @@ pub struct Invitation {
 ///
 /// Only `name` is guaranteed; common blog fields are captured when present.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct CondensedBlog {
     /// Blog name
     pub name: String,
@@ -1419,6 +1436,7 @@ pub type InvitationBlog = CondensedBlog;
 
 /// A pending community invitation, as reported by the invitation-status endpoint
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct InvitationStatus {
     /// Blog that sent the invitation
     pub sender: CondensedBlog,
@@ -1426,6 +1444,7 @@ pub struct InvitationStatus {
 
 /// Response from regenerating the community invite URL
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct InviteLinkResponse {
     /// The new invite link
     pub invite_link: String,
@@ -1433,6 +1452,7 @@ pub struct InviteLinkResponse {
 
 /// Response from viewing a moderated post
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ModeratedPostResponse {
     /// The moderated post
     pub post: crate::handlers::blog::Post,
@@ -1443,6 +1463,7 @@ pub struct ModeratedPostResponse {
 
 /// Information about post moderation
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct ModerationInfo {
     /// Who moderated the post
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1462,6 +1483,7 @@ pub struct ModerationInfo {
 /// Which community timeline to fetch
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum TimelineType {
     /// Recent posts (the default)
     Recent,
@@ -1543,6 +1565,7 @@ impl TimelineBuilder {
 /// Which subset of community members to list
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum MemberFilter {
     /// All members (the default)
     All,
@@ -1661,6 +1684,7 @@ impl InvitationsBuilder {
 
 /// Privacy setting for a community
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum CommunityPrivacy {
     /// Anyone can view the community
     Public,

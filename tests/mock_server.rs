@@ -107,7 +107,7 @@ async fn test_rate_limit_error_per_hour() {
 
     assert!(result.is_err());
     match result.unwrap_err() {
-        CrabError::RateLimit { retry_after } => {
+        CrabError::RateLimit { retry_after, .. } => {
             assert_eq!(retry_after, Some(60));
         }
         _ => panic!("Expected rate limit error"),
@@ -142,7 +142,7 @@ async fn test_rate_limit_error_per_day() {
 
     assert!(result.is_err());
     match result.unwrap_err() {
-        CrabError::RateLimit { retry_after } => {
+        CrabError::RateLimit { retry_after, .. } => {
             assert_eq!(retry_after, Some(3600));
         }
         _ => panic!("Expected rate limit error"),
@@ -177,7 +177,7 @@ async fn test_rate_limit_both_exhausted_prefers_daily() {
 
     assert!(result.is_err());
     match result.unwrap_err() {
-        CrabError::RateLimit { retry_after } => {
+        CrabError::RateLimit { retry_after, .. } => {
             // When both limits are exhausted, the daily reset is used because
             // it's the longer wait and the hourly reset alone wouldn't help.
             assert_eq!(retry_after, Some(7200));
@@ -207,7 +207,7 @@ async fn test_rate_limit_no_headers() {
 
     assert!(result.is_err());
     match result.unwrap_err() {
-        CrabError::RateLimit { retry_after } => {
+        CrabError::RateLimit { retry_after, .. } => {
             // Without Tumblr rate limit headers, retry_after is unknown
             assert_eq!(retry_after, None);
         }
@@ -242,7 +242,7 @@ async fn test_rate_limit_nonzero_remaining() {
 
     assert!(result.is_err());
     match result.unwrap_err() {
-        CrabError::RateLimit { retry_after } => {
+        CrabError::RateLimit { retry_after, .. } => {
             // Neither limit is at 0, so we can't determine a meaningful retry time
             assert_eq!(retry_after, None);
         }
@@ -277,7 +277,7 @@ async fn test_rate_limit_retry_after_header_wins() {
 
     assert!(result.is_err());
     match result.unwrap_err() {
-        CrabError::RateLimit { retry_after } => {
+        CrabError::RateLimit { retry_after, .. } => {
             // An explicit Retry-After is the server's direct instruction and
             // takes precedence over values inferred from the limit windows.
             assert_eq!(retry_after, Some(42));
@@ -314,7 +314,7 @@ async fn test_rate_limit_per_minute() {
 
     assert!(result.is_err());
     match result.unwrap_err() {
-        CrabError::RateLimit { retry_after } => {
+        CrabError::RateLimit { retry_after, .. } => {
             assert_eq!(retry_after, Some(30));
         }
         _ => panic!("Expected rate limit error"),
