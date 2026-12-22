@@ -3,7 +3,7 @@
 //! This module provides types for specifying media to upload when creating or editing posts.
 
 use crate::{CrabError, CrabResult};
-use camino::{Utf8Path, Utf8PathBuf};
+use camino::Utf8Path;
 
 /// A source of media data to upload to Tumblr
 ///
@@ -59,11 +59,17 @@ impl MediaSource {
     /// let source = MediaSource::from_path("/path/to/video.mp4")?;
     /// # Ok::<(), crabrave::CrabError>(())
     /// ```
-    pub fn from_path(path: impl Into<Utf8PathBuf>) -> CrabResult<Self> {
-        let path = path.into();
-        let filename = path.file_name().unwrap_or("file").to_string();
+    // Standard paths don't convert to camino's, so requiring those would reject
+    // the paths callers get from std and most other crates.
+    #[allow(clippy::disallowed_types)]
+    pub fn from_path(path: impl AsRef<std::path::Path>) -> CrabResult<Self> {
+        let path = path.as_ref();
+        let filename = path
+            .file_name()
+            .map_or_else(|| "file".into(), |name| name.to_string_lossy())
+            .into_owned();
         let mime_type = detect_mime_type_from_filename(&filename);
-        let data = fs_err::read(&path)?;
+        let data = fs_err::read(path)?;
 
         Ok(Self {
             filename,
@@ -288,12 +294,23 @@ mod tests {
         let path = std::env::temp_dir().join("crabrave_media_from_path_test.jpg");
         fs_err::write(&path, b"fake image data").unwrap();
 
-        let source = MediaSource::from_path(path.to_str().unwrap()).unwrap();
+        let source = MediaSource::from_path(&path).unwrap();
         fs_err::remove_file(&path).ok();
 
         assert_eq!(source.filename(), "crabrave_media_from_path_test.jpg");
         assert_eq!(source.mime_type(), Some("image/jpeg"));
         assert_eq!(source.into_bytes(), b"fake image data");
+    }
+
+    #[test]
+    fn test_from_path_accepts_camino_paths() {
+        let missing = "/nonexistent/crabrave/file.jpg";
+        for result in [
+            MediaSource::from_path(Utf8Path::new(missing)),
+            MediaSource::from_path(camino::Utf8PathBuf::from(missing)),
+        ] {
+            assert!(matches!(result, Err(crate::CrabError::Io(_))));
+        }
     }
 
     #[test]

@@ -81,6 +81,7 @@
 
 mod error;
 pub mod handlers;
+mod http;
 pub mod media;
 pub mod models;
 pub mod npf;
@@ -91,15 +92,15 @@ mod response;
 pub use error::{ApiErrorDetail, CrabError, CrabResult};
 pub use handlers::{Blogs, Communities, Tagged, Users};
 pub use models::{Blog, BlogIdentifier, Page, User};
-#[cfg(feature = "cookies")]
-pub use reqwest::cookie::Jar as CookieJar;
 pub use response::{ApiResponse, EmptyResponse, Meta};
 
-use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue, USER_AGENT};
+use reqwest::header::{AUTHORIZATION, HeaderMap};
 use serde::{Deserialize, Deserializer};
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::handlers::blog::{AvatarResponse, AvatarResponseUrl};
+use crate::http::HttpSettings;
 
 /// Base URL for the Tumblr API v2
 pub const BASE_API_URL: &str = "https://api.tumblr.com/v2";
@@ -156,11 +157,6 @@ impl Crabrave {
     /// Gets the base URL for API requests
     pub fn base_url(&self) -> &str {
         &self.base_url
-    }
-
-    /// Gets a reference to the underlying reqwest client
-    pub fn client(&self) -> &reqwest::Client {
-        &self.client
     }
 
     /// Creates an API accessor for blog-related operations
@@ -334,7 +330,7 @@ impl Crabrave {
             request = request.query(parameters);
         }
 
-        Self::handle_response(request.send().await?).await
+        Self::handle_response(request.send().await.map_err(CrabError::http)?).await
     }
 
     /// Sends a POST request to an endpoint this crate has no dedicated method for.
@@ -404,7 +400,7 @@ impl Crabrave {
             request = request.json(body);
         }
 
-        Self::handle_response(request.send().await?).await
+        Self::handle_response(request.send().await.map_err(CrabError::http)?).await
     }
 
     /// Starts an authenticated request to a caller-supplied route.
@@ -486,7 +482,7 @@ impl Crabrave {
         Self::check_rate_limit(&response)?;
 
         let status = response.status().as_u16();
-        let bytes = response.bytes().await?;
+        let bytes = response.bytes().await.map_err(CrabError::http)?;
 
         response::parse_response_bytes_with_status(&bytes, status)
     }
@@ -501,7 +497,7 @@ impl Crabrave {
     {
         let url = self.url(path);
         let request = self.apply_auth(self.client.get(&url));
-        let response = request.send().await?;
+        let response = request.send().await.map_err(CrabError::http)?;
 
         Self::handle_response(response).await
     }
@@ -521,7 +517,7 @@ impl Crabrave {
 
         let request = self.apply_auth(self.client.get(&base_url).query(query));
 
-        let response = request.send().await?;
+        let response = request.send().await.map_err(CrabError::http)?;
 
         Self::handle_response(response).await
     }
@@ -535,7 +531,7 @@ impl Crabrave {
 
         let request = self.apply_auth(self.client.delete(&base_url).query(query));
 
-        let response = request.send().await?;
+        let response = request.send().await.map_err(CrabError::http)?;
 
         Self::handle_response(response).await
     }
@@ -544,7 +540,7 @@ impl Crabrave {
     pub(crate) async fn get_avatar(&self, path: &str) -> CrabResult<AvatarResponse> {
         let url = self.url(path);
         let request = self.apply_auth(self.client.get(&url));
-        let response = request.send().await?;
+        let response = request.send().await.map_err(CrabError::http)?;
 
         Self::check_rate_limit(&response)?;
 
@@ -563,7 +559,7 @@ impl Crabrave {
             .trim()
             .to_ascii_lowercase();
 
-        let bytes = response.bytes().await?;
+        let bytes = response.bytes().await.map_err(CrabError::http)?;
 
         // An error can arrive as an image, an HTML page or a JSON envelope, so
         // the status has to be settled before the content type means anything.
@@ -614,7 +610,7 @@ impl Crabrave {
     {
         let url = self.url(path);
         let request = self.apply_auth(self.client.post(&url).json(body));
-        let response = request.send().await?;
+        let response = request.send().await.map_err(CrabError::http)?;
 
         Self::handle_response(response).await
     }
@@ -630,7 +626,7 @@ impl Crabrave {
     {
         let url = self.url(path);
         let request = self.apply_auth(self.client.put(&url).json(body));
-        let response = request.send().await?;
+        let response = request.send().await.map_err(CrabError::http)?;
 
         Self::handle_response(response).await
     }
@@ -682,7 +678,7 @@ impl Crabrave {
         }
 
         let request = self.apply_auth(self.client.request(method.clone(), &url).multipart(form));
-        let response = request.send().await?;
+        let response = request.send().await.map_err(CrabError::http)?;
 
         Self::handle_response(response).await
     }
@@ -727,7 +723,7 @@ impl Crabrave {
     {
         let url = self.url(path);
         let request = self.apply_auth(self.client.delete(&url));
-        let response = request.send().await?;
+        let response = request.send().await.map_err(CrabError::http)?;
 
         Self::handle_response(response).await
     }
@@ -742,7 +738,7 @@ impl Crabrave {
     {
         let url = self.url(path);
         let request = self.apply_auth(self.client.delete(&url).json(body));
-        let response = request.send().await?;
+        let response = request.send().await.map_err(CrabError::http)?;
 
         Self::handle_response(response).await
     }
@@ -776,10 +772,11 @@ pub struct CrabraveBuilder {
     consumer_key: Option<String>,
     consumer_secret: Option<String>,
     access_token: Option<String>,
-    user_agent: Option<String>,
     base_url: Option<String>,
+    http: HttpSettings,
+    /// Cookie strings, each with the URL it belongs to
     #[cfg(feature = "cookies")]
-    cookie_jar: Option<Arc<reqwest::cookie::Jar>>,
+    cookies: Vec<(String, String)>,
 }
 
 impl CrabraveBuilder {
@@ -789,10 +786,10 @@ impl CrabraveBuilder {
             consumer_key: None,
             consumer_secret: None,
             access_token: None,
-            user_agent: None,
             base_url: None,
+            http: HttpSettings::default(),
             #[cfg(feature = "cookies")]
-            cookie_jar: None,
+            cookies: Vec::new(),
         }
     }
 
@@ -825,7 +822,7 @@ impl CrabraveBuilder {
     /// If not set, a default User-Agent will be used.
     /// Note: Tumblr requires a User-Agent header and may suspend applications without one.
     pub fn user_agent(mut self, user_agent: impl Into<String>) -> Self {
-        self.user_agent = Some(user_agent.into());
+        self.http.user_agent = Some(user_agent.into());
         self
     }
 
@@ -837,42 +834,49 @@ impl CrabraveBuilder {
         self
     }
 
-    /// Sets a pre-built cookie jar on the client.
+    /// Limits how long a request may take in total, from connecting to reading the
+    /// last byte of the response
     ///
-    /// This allows you to provide browser cookies that will be sent with every request.
-    /// Since the client only ever requests `api.tumblr.com`, cookies must be scoped to
-    /// that host (or carry a `Domain=tumblr.com` attribute) to actually be sent.
-    ///
-    /// # Example
-    ///
-    /// ```no_run
-    /// use crabrave::{Crabrave, CookieJar};
-    /// use std::sync::Arc;
-    ///
-    /// let jar = CookieJar::default();
-    /// jar.add_cookie_str(
-    ///     "session_id=abc123",
-    ///     &"https://api.tumblr.com".parse().unwrap(),
-    /// );
-    ///
-    /// let crab = Crabrave::builder()
-    ///     .consumer_key("key")
-    ///     .consumer_secret("secret")
-    ///     .access_token("token")
-    ///     .cookie_jar(Arc::new(jar))
-    ///     .build()?;
-    /// # Ok::<(), crabrave::CrabError>(())
-    /// ```
-    #[cfg(feature = "cookies")]
-    pub fn cookie_jar(mut self, jar: Arc<reqwest::cookie::Jar>) -> Self {
-        self.cookie_jar = Some(jar);
+    /// This includes uploading media, so leave room for large files. There is no
+    /// limit by default.
+    pub fn timeout(mut self, timeout: Duration) -> Self {
+        self.http.timeout = Some(timeout);
         self
     }
 
-    /// Adds a cookie string to the client's cookie jar.
+    /// Limits how long connecting to the server may take
     ///
-    /// If no cookie jar has been set, one will be created automatically.
-    /// The cookie will be associated with the given URL for domain matching.
+    /// There is no limit by default.
+    pub fn connect_timeout(mut self, timeout: Duration) -> Self {
+        self.http.connect_timeout = Some(timeout);
+        self
+    }
+
+    /// Limits how long to wait for more of the response to arrive
+    ///
+    /// The time starts over whenever data is received. Waiting for the response to
+    /// begin counts too, and so does the upload before it. There is no limit by
+    /// default.
+    pub fn read_timeout(mut self, timeout: Duration) -> Self {
+        self.http.read_timeout = Some(timeout);
+        self
+    }
+
+    /// Sends all requests through a proxy
+    ///
+    /// # Arguments
+    ///
+    /// * `url` - The proxy's URL, such as `"http://user:password@proxy.example.com:8080"`
+    ///
+    /// By default, the system's proxy settings are used.
+    pub fn proxy(mut self, url: impl Into<String>) -> Self {
+        self.http.proxy = Some(url.into());
+        self
+    }
+
+    /// Adds a cookie to send with requests.
+    ///
+    /// The cookie is associated with the given URL for domain matching.
     /// Since the client only ever requests `api.tumblr.com`, `url` must be
     /// scoped to that host (or the cookie must carry a `Domain=tumblr.com`
     /// attribute) for it to actually be sent.
@@ -881,7 +885,8 @@ impl CrabraveBuilder {
     ///
     /// * `cookie` - A cookie string in the format `"name=value"` (additional attributes like
     ///   `Path`, `Domain`, etc. may also be included)
-    /// * `url` - The URL to associate the cookie with (used for domain matching)
+    /// * `url` - The URL to associate the cookie with. [`build`](Self::build) returns
+    ///   [`CrabError::Url`] if it is invalid
     ///
     /// # Example
     ///
@@ -892,17 +897,14 @@ impl CrabraveBuilder {
     ///     .consumer_key("key")
     ///     .consumer_secret("secret")
     ///     .access_token("token")
-    ///     .add_cookie("session_id=abc123", &"https://api.tumblr.com".parse().unwrap())
-    ///     .add_cookie("pfp=xyz789", &"https://api.tumblr.com".parse().unwrap())
+    ///     .add_cookie("session_id=abc123", "https://api.tumblr.com")
+    ///     .add_cookie("pfp=xyz789", "https://api.tumblr.com")
     ///     .build()?;
     /// # Ok::<(), crabrave::CrabError>(())
     /// ```
     #[cfg(feature = "cookies")]
-    pub fn add_cookie(mut self, cookie: &str, url: &url::Url) -> Self {
-        let jar = self
-            .cookie_jar
-            .get_or_insert_with(|| Arc::new(reqwest::cookie::Jar::default()));
-        jar.add_cookie_str(cookie, url);
+    pub fn add_cookie(mut self, cookie: impl Into<String>, url: impl Into<String>) -> Self {
+        self.cookies.push((cookie.into(), url.into()));
         self
     }
 
@@ -924,6 +926,7 @@ impl CrabraveBuilder {
     ///
     /// Returns an error if:
     /// - The consumer key is missing
+    /// - The User-Agent, proxy URL or a cookie's URL is invalid
     /// - The HTTP client cannot be constructed
     pub fn build(self) -> CrabResult<Crabrave> {
         // Validate required credentials
@@ -935,24 +938,19 @@ impl CrabraveBuilder {
             access_token: self.access_token,
         };
 
-        let mut headers = HeaderMap::new();
-        let user_agent = self
-            .user_agent
-            .unwrap_or_else(|| DEFAULT_USER_AGENT.to_string());
-        headers.insert(
-            USER_AGENT,
-            HeaderValue::from_str(&user_agent).map_err(|_| CrabError::InvalidUserAgent)?,
-        );
-
         #[allow(unused_mut)]
-        let mut client_builder = reqwest::Client::builder().default_headers(headers);
+        let mut client_builder = self.http.client_builder()?;
 
         #[cfg(feature = "cookies")]
-        if let Some(jar) = self.cookie_jar {
-            client_builder = client_builder.cookie_provider(jar);
+        if !self.cookies.is_empty() {
+            let jar = reqwest::cookie::Jar::default();
+            for (cookie, url) in &self.cookies {
+                jar.add_cookie_str(cookie, &url::Url::parse(url)?);
+            }
+            client_builder = client_builder.cookie_provider(Arc::new(jar));
         }
 
-        let client = client_builder.build().map_err(CrabError::HttpClient)?;
+        let client = client_builder.build().map_err(CrabError::http_client)?;
 
         let base_url = self.base_url.unwrap_or_else(|| BASE_API_URL.to_string());
 
