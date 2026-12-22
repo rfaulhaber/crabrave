@@ -142,9 +142,9 @@ mod tests {
 pub struct LikesResponse {
     /// List of liked posts
     pub liked_posts: Vec<crate::handlers::blog::Post>,
-    /// Total number of liked posts
-    #[serde(default)]
-    pub liked_count: u64,
+    /// Total number of liked posts, when the API reports one
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub liked_count: Option<u64>,
     /// Pagination cursors
     #[serde(rename = "_links", default, skip_serializing_if = "Option::is_none")]
     pub links: Option<crate::models::Links>,

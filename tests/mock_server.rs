@@ -365,7 +365,7 @@ async fn test_blog_posts_with_filters() {
     let posts = result.unwrap();
     assert_eq!(posts.posts.len(), 1);
     assert_eq!(posts.posts[0].post_type, "photo");
-    assert_eq!(posts.total_posts, 1000);
+    assert_eq!(posts.total_posts, Some(1000));
 }
 
 #[tokio::test]
@@ -1210,7 +1210,7 @@ async fn test_blog_notes() {
     assert!(result.is_ok(), "Failed with: {:?}", result);
     let notes = result.unwrap();
     assert_eq!(notes.notes.len(), 8);
-    assert_eq!(notes.total_notes, 10885);
+    assert_eq!(notes.total_notes, Some(10885));
     assert_eq!(notes.notes[0].note_type, "reblog");
     assert_eq!(notes.notes[0].blog_name, "example-blog-002");
     assert_eq!(
@@ -1252,7 +1252,7 @@ async fn test_blog_notes_likes_mode() {
     assert!(result.is_ok(), "Failed with: {:?}", result);
     let notes = result.unwrap();
     assert_eq!(notes.notes.len(), 8);
-    assert_eq!(notes.total_notes, 6597);
+    assert_eq!(notes.total_notes, Some(6597));
     assert!(notes.notes.iter().all(|n| n.note_type == "like"));
 }
 
@@ -1281,7 +1281,7 @@ async fn test_blog_notes_conversation_mode() {
         .await
         .expect("Failed to get conversation-mode notes");
 
-    assert_eq!(notes.total_notes, 10885);
+    assert_eq!(notes.total_notes, Some(10885));
     assert_eq!(notes.total_likes, Some(6597));
     assert_eq!(notes.total_reblogs, Some(4229));
     // Non-commentary interactions are collapsed into a single rollup group
@@ -1330,9 +1330,9 @@ async fn test_blog_notes_reblogs_with_tags_mode() {
     );
     // None of these reblogs added tags, so the `tags` array is present but empty.
     assert!(notes.notes[0].tags.is_empty());
-    // This mode's response carries only `notes` and `_links`; total_notes is
-    // absent and defaults to 0.
-    assert_eq!(notes.total_notes, 0);
+    // This mode's response carries only `notes` and `_links`, so
+    // total_notes is absent rather than 0.
+    assert_eq!(notes.total_notes, None);
 }
 
 #[tokio::test]
@@ -1404,7 +1404,7 @@ async fn test_blog_notes_empty() {
     assert!(result.is_ok(), "Failed with: {:?}", result);
     let notes = result.unwrap();
     assert!(notes.notes.is_empty());
-    assert_eq!(notes.total_notes, 0);
+    assert_eq!(notes.total_notes, Some(0));
 }
 
 #[tokio::test]
@@ -1434,7 +1434,7 @@ async fn test_blog_notes_rollup_mode() {
     assert!(result.is_ok(), "Failed with: {:?}", result);
     let notes = result.unwrap();
     assert_eq!(notes.notes.len(), 8);
-    assert_eq!(notes.total_notes, 10885);
+    assert_eq!(notes.total_notes, Some(10885));
     // Rollup mode returns only likes and reblogs
     assert!(
         notes
@@ -2172,7 +2172,7 @@ async fn test_blog_likes() {
         .await
         .expect("Callout to get blog likes failed");
 
-    assert_eq!(result.liked_count, 111534);
+    assert_eq!(result.liked_count, Some(111534));
     assert_eq!(result.liked_posts.len(), 3);
     assert_eq!(result.liked_posts[0].id, "823667562844930048");
 }
@@ -3370,7 +3370,7 @@ async fn test_user_likes() {
 
     assert!(result.is_ok(), "Failed with: {:?}", result);
     let response = result.unwrap();
-    assert_eq!(response.liked_count, 111534);
+    assert_eq!(response.liked_count, Some(111534));
     assert_eq!(response.liked_posts.len(), 3);
     assert_eq!(response.liked_posts[0].id, "823667562844930048");
 }
@@ -3484,7 +3484,7 @@ async fn test_empty_posts_response() {
     assert!(result.is_ok(), "Failed with: {:?}", result);
     let response = result.unwrap();
     assert!(response.posts.is_empty());
-    assert_eq!(response.total_posts, 0);
+    assert_eq!(response.total_posts, Some(0));
 }
 
 #[tokio::test]
@@ -4823,7 +4823,7 @@ async fn test_npf_posts() {
 
     assert!(result.is_ok(), "failed with: {:?}", result);
     let posts = result.unwrap();
-    assert_eq!(posts.total_posts, 22);
+    assert_eq!(posts.total_posts, Some(22));
     assert_eq!(posts.posts.len(), 8);
     assert!(posts.posts.iter().all(|p| p.post_type == "blocks"));
     assert_eq!(posts.posts.get(2).unwrap().trail.len(), 1);
@@ -4849,7 +4849,7 @@ async fn test_blog_posts_legacy() {
 
     assert!(result.is_ok(), "failed with: {:?}", result);
     let posts = result.unwrap();
-    assert_eq!(posts.total_posts, 22);
+    assert_eq!(posts.total_posts, Some(22));
     assert_eq!(posts.posts.len(), 8);
     assert_eq!(posts.posts[0].id, "819598039806263296");
     assert_eq!(posts.posts[0].post_type, "text");
