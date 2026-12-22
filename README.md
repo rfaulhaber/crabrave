@@ -21,7 +21,7 @@ crabrave = "2.0.0"
 
 ## Quick Start
 
-```rust
+```rust,no_run
 use crabrave::Crabrave;
 
 #[tokio::main]
@@ -48,67 +48,77 @@ async fn main() -> Result<(), crabrave::CrabError> {
 
 ## OAuth2 Flow
 
-```rust
+```rust,no_run
+use crabrave::Crabrave;
 use crabrave::oauth::{OAuth2Config, OAuthScope};
 
-// 1. Generate authorization URL
-let config = OAuth2Config::new(
-    "consumer_key",
-    "consumer_secret",
-    "http://localhost:8080/callback",
-    vec![OAuthScope::Basic],
-);
-let (auth_url, csrf_token) = config.authorize_url();
+async fn authenticate() -> Result<Crabrave, crabrave::CrabError> {
+    // 1. Generate authorization URL
+    let config = OAuth2Config::new(
+        "consumer_key",
+        "consumer_secret",
+        "http://localhost:8080/callback",
+        vec![OAuthScope::Basic],
+    )?;
+    let (auth_url, csrf_token) = config.authorize_url();
 
-// 2. Direct user to auth_url, receive code in callback
+    // 2. Direct user to auth_url, receive code in callback
 
-// 3. Exchange code for token
-let token = config.exchange_code("authorization_code").await?;
+    // 3. Exchange code for token
+    let token = config.exchange_code("authorization_code").await?;
 
-// 4. Use token with client
-let crab = Crabrave::builder()
-    .consumer_key("consumer_key")
-    .consumer_secret("consumer_secret")
-    .access_token(&token.access_token)
-    .build()?;
+    // 4. Use token with client
+    Crabrave::builder()
+        .consumer_key("consumer_key")
+        .consumer_secret("consumer_secret")
+        .access_token(&token.access_token)
+        .build()
+}
 ```
 
 ## Creating Posts
 
-```rust
-use crabrave::npf::ContentBlock;
+```rust,no_run
+use crabrave::Crabrave;
 use crabrave::media::MediaSource;
+use crabrave::npf::ContentBlock;
 
-// Text post
-crab.blogs("my-blog")
-    .create_post()
-    .add_block(ContentBlock::text("Hello from Rust!"))
-    .tags(vec!["rust", "crabrave"])
-    .send()
-    .await?;
+async fn create_posts(crab: &Crabrave) -> Result<(), crabrave::CrabError> {
+    // Text post
+    crab.blogs("my-blog")
+        .create_post()
+        .add_block(ContentBlock::text("Hello from Rust!"))
+        .tags(vec!["rust", "crabrave"])
+        .send()
+        .await?;
 
-// Post with image upload
-crab.blogs("my-blog")
-    .create_post()
-    .add_image(MediaSource::from_path("/path/to/image.jpg")?)
-    .send()
-    .await?;
+    // Post with image upload
+    crab.blogs("my-blog")
+        .create_post()
+        .add_image(MediaSource::from_path("/path/to/image.jpg")?)
+        .send()
+        .await?;
+
+    Ok(())
+}
 ```
 
 ## Error Handling
 
-```rust
-use crabrave::CrabError;
+```rust,no_run
+use crabrave::{CrabError, Crabrave};
 
-match crab.blogs("nonexistent").info().await {
-    Ok(info) => println!("{}", info.blog.name),
-    Err(CrabError::Api { status, message }) => {
-        println!("API error {}: {}", status, message);
+async fn print_blog_name(crab: &Crabrave) {
+    match crab.blogs("nonexistent").info().await {
+        Ok(info) => println!("{}", info.blog.name),
+        Err(CrabError::Api { status, message, .. }) => {
+            println!("API error {}: {}", status, message);
+        }
+        Err(CrabError::RateLimit { retry_after }) => {
+            println!("Rate limited, retry after {:?}s", retry_after);
+        }
+        Err(e) => println!("Error: {}", e),
     }
-    Err(CrabError::RateLimit { retry_after }) => {
-        println!("Rate limited, retry after {:?}s", retry_after);
-    }
-    Err(e) => println!("Error: {}", e),
 }
 ```
 

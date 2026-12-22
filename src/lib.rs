@@ -894,6 +894,11 @@ pub(crate) fn kind_of(value: &serde_json::Value) -> &'static str {
     }
 }
 
+/// Compiles the README's examples as doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
