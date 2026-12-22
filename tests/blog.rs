@@ -211,7 +211,7 @@ async fn test_notification_deserializes_reblog_and_reply_fields() {
     assert_eq!(notifs.notifications.len(), 2);
 
     let reblog = &notifs.notifications[0];
-    assert_eq!(reblog.post_id.as_deref(), Some("555555"));
+    assert_eq!(reblog.post_id.as_ref().unwrap(), "555555");
     assert_eq!(reblog.post_tags, vec!["rust", "crabrave"]);
     assert_eq!(reblog.added_text.as_deref(), Some("this is great!"));
     assert!(reblog.reply_text.is_none());

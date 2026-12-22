@@ -1,6 +1,6 @@
 //! Blog-related API endpoints
 
-use crate::models::{Link, Links};
+use crate::models::{Link, Links, PostId};
 use crate::page::NextPage;
 use crate::path::api_path;
 use crate::{
@@ -137,7 +137,7 @@ impl Blogs {
 
     pub async fn block_with_post_id(
         &self,
-        post_id: impl Into<String>,
+        post_id: impl Into<PostId>,
     ) -> CrabResult<BlockBlogResponse> {
         let path = api_path(&["blog", self.identifier.as_str(), "blocks"])?;
         let post_id = post_id.into();
@@ -347,8 +347,8 @@ impl Blogs {
     /// ```
     pub async fn reorder_queue(
         &self,
-        post_id: impl Into<String>,
-        insert_after: impl Into<String>,
+        post_id: impl Into<PostId>,
+        insert_after: impl Into<PostId>,
     ) -> CrabResult<QueueActionResponse> {
         let path = api_path(&[
             "blog",
@@ -546,7 +546,7 @@ impl Blogs {
     /// # Ok(())
     /// # }
     /// ```
-    pub fn notes(&self, post_id: impl Into<String>) -> NotesBuilder {
+    pub fn notes(&self, post_id: impl Into<PostId>) -> NotesBuilder {
         NotesBuilder::new(self.client.clone(), self.identifier.clone(), post_id)
     }
 
@@ -642,7 +642,7 @@ impl Blogs {
     /// # Ok(())
     /// # }
     /// ```
-    pub fn post(&self, id: impl Into<String>) -> BlogPost {
+    pub fn post(&self, id: impl Into<PostId>) -> BlogPost {
         BlogPost::new(self.client.clone(), self.identifier.clone(), id.into())
     }
 
@@ -708,7 +708,7 @@ impl Blogs {
     pub fn reblog(
         &self,
         parent_tumblelog_uuid: impl Into<String>,
-        id: impl Into<String>,
+        id: impl Into<PostId>,
         reblog_key: impl Into<String>,
     ) -> crate::handlers::posts::ReblogBuilder {
         crate::handlers::posts::ReblogBuilder::new(
@@ -1163,9 +1163,9 @@ pub struct QueueResponse {
 #[derive(Debug, Clone, Serialize)]
 struct ReorderQueueRequest {
     /// The ID of the post to move
-    post_id: String,
+    post_id: PostId,
     /// The ID of the post to insert after (use "0" for first position)
-    insert_after: String,
+    insert_after: PostId,
 }
 
 /// Response from queue reorder/shuffle operations
@@ -1182,7 +1182,7 @@ pub struct QueueActionResponse {
 struct DraftsQuery {
     /// Return posts that have appeared before this ID
     #[serde(skip_serializing_if = "Option::is_none")]
-    before_id: Option<String>,
+    before_id: Option<PostId>,
 
     /// Response format filter: "text" for plain text, "raw" for user-entered format
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1219,7 +1219,7 @@ impl DraftsBuilder {
     /// Return posts that have appeared before this ID
     ///
     /// Use this for pagination through draft posts.
-    pub fn before_id(mut self, id: impl Into<String>) -> Self {
+    pub fn before_id(mut self, id: impl Into<PostId>) -> Self {
         self.query.before_id = Some(id.into());
         self
     }
@@ -1498,7 +1498,7 @@ pub struct Notification {
     pub unread: bool,
     /// The post ID this notification is about (if applicable)
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub target_post_id: Option<String>,
+    pub target_post_id: Option<PostId>,
     /// The blog name that triggered this notification
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from_tumblelog_name: Option<String>,
@@ -1513,7 +1513,7 @@ pub struct Notification {
     pub summary: Option<String>,
     /// The relevant post's ID, for reblog and reply notifications
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub post_id: Option<String>,
+    pub post_id: Option<PostId>,
     /// Tags used in a reblog, for reblog notifications
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub post_tags: Vec<String>,
@@ -1677,8 +1677,8 @@ impl NotificationsBuilder {
     /// wire as indexed keys (`omit_post_ids[0]=…&omit_post_ids[1]=…`, …) —
     /// Tumblr silently ignores the comma-joined form (verified empirically
     /// 2026-07-31).
-    pub fn omit_post_ids(mut self, post_ids: Vec<impl Into<String>>) -> Self {
-        self.query.omit_post_ids = Some(post_ids.into_iter().map(|id| id.into()).collect());
+    pub fn omit_post_ids(mut self, post_ids: Vec<impl Into<PostId>>) -> Self {
+        self.query.omit_post_ids = Some(post_ids.into_iter().map(|id| id.into().into()).collect());
         self
     }
 
@@ -1777,7 +1777,7 @@ pub struct Note {
     pub avatar_shape: Option<String>,
     /// Post ID for reblog notes
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub post_id: Option<String>,
+    pub post_id: Option<PostId>,
     /// Reblog parent blog name
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reblog_parent_blog_name: Option<String>,
@@ -1871,10 +1871,10 @@ pub struct NotesResponse {
 }
 
 /// Query parameters for fetching notes
-#[derive(Debug, Clone, Serialize, Default)]
+#[derive(Debug, Clone, Serialize)]
 struct NotesQuery {
     /// Post ID to fetch notes for (required)
-    id: String,
+    id: PostId,
 
     /// Response formatting mode
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1937,7 +1937,7 @@ pub struct NotesBuilder {
 }
 
 impl NotesBuilder {
-    fn new(client: Crabrave, identifier: BlogIdentifier, post_id: impl Into<String>) -> Self {
+    fn new(client: Crabrave, identifier: BlogIdentifier, post_id: impl Into<PostId>) -> Self {
         Self {
             client,
             identifier,
@@ -2160,7 +2160,7 @@ pub struct Post {
     /// Read from and written to `id_string`. The API also sends a numeric
     /// `id`, which loses precision in consumers that parse numbers as doubles.
     #[serde(rename = "id_string")]
-    pub id: String,
+    pub id: PostId,
     /// Name of the blog that created this post
     pub blog_name: String,
     /// URL of the post
@@ -2245,7 +2245,7 @@ pub struct Post {
     // === Reblog chain ===
     /// ID of the parent post (direct reblog source)
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub parent_post_id: Option<String>,
+    pub parent_post_id: Option<PostId>,
     /// UUID of the parent blog
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_tumblelog_uuid: Option<String>,
@@ -2254,7 +2254,7 @@ pub struct Post {
     pub parent_post_url: Option<String>,
     /// ID of the post this is reblogged from
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub reblogged_from_id: Option<String>,
+    pub reblogged_from_id: Option<PostId>,
     /// URL of the post this is reblogged from
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reblogged_from_url: Option<String>,
@@ -2263,7 +2263,7 @@ pub struct Post {
     pub reblogged_from_name: Option<String>,
     /// ID of the root post in the reblog chain
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub reblogged_root_id: Option<String>,
+    pub reblogged_root_id: Option<PostId>,
     /// URL of the root post in the reblog chain
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reblogged_root_url: Option<String>,
@@ -2394,12 +2394,8 @@ pub struct TrailItem {
 #[non_exhaustive]
 pub struct TrailPost {
     /// Post ID
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "crate::deserialize_opt_string_or_number"
-    )]
-    pub id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<PostId>,
 }
 
 /// Blog reference in a trail item
@@ -2495,7 +2491,7 @@ pub struct BlocksResponse {
 #[serde(untagged)]
 enum BlockBlogRequest {
     Blog { blocked_tumblelog: String },
-    Post { post_id: String },
+    Post { post_id: PostId },
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -2587,11 +2583,11 @@ impl FollowersBuilder {
 pub struct BlogPost {
     client: Crabrave,
     blog: BlogIdentifier,
-    id: String,
+    id: PostId,
 }
 
 impl BlogPost {
-    pub(crate) fn new(client: Crabrave, blog: BlogIdentifier, id: String) -> Self {
+    pub(crate) fn new(client: Crabrave, blog: BlogIdentifier, id: PostId) -> Self {
         Self { client, blog, id }
     }
 
@@ -2609,7 +2605,7 @@ impl BlogPost {
     /// # }
     /// ```
     pub async fn get(self) -> CrabResult<Post> {
-        let path = api_path(&["blog", self.blog.as_str(), "posts", &self.id])?;
+        let path = api_path(&["blog", self.blog.as_str(), "posts", self.id.as_str()])?;
         self.client.get_path(&path).await
     }
 
@@ -2686,7 +2682,13 @@ impl BlogPost {
     /// # }
     /// ```
     pub async fn mute(self) -> CrabResult<crate::handlers::posts::MuteResponse> {
-        let path = api_path(&["blog", self.blog.as_str(), "posts", &self.id, "mute"])?;
+        let path = api_path(&[
+            "blog",
+            self.blog.as_str(),
+            "posts",
+            self.id.as_str(),
+            "mute",
+        ])?;
         self.client.post_json(&path, &serde_json::json!({})).await
     }
 
@@ -2712,7 +2714,13 @@ impl BlogPost {
     /// # }
     /// ```
     pub async fn mute_for(self, seconds: u64) -> CrabResult<crate::handlers::posts::MuteResponse> {
-        let path = api_path(&["blog", self.blog.as_str(), "posts", &self.id, "mute"])?;
+        let path = api_path(&[
+            "blog",
+            self.blog.as_str(),
+            "posts",
+            self.id.as_str(),
+            "mute",
+        ])?;
         self.client
             .post_json(
                 &path,
@@ -2738,7 +2746,13 @@ impl BlogPost {
     /// # }
     /// ```
     pub async fn unmute(self) -> CrabResult<crate::handlers::posts::MuteResponse> {
-        let path = api_path(&["blog", self.blog.as_str(), "posts", &self.id, "mute"])?;
+        let path = api_path(&[
+            "blog",
+            self.blog.as_str(),
+            "posts",
+            self.id.as_str(),
+            "mute",
+        ])?;
         self.client.delete_path(&path).await
     }
 }

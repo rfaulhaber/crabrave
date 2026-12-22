@@ -37,6 +37,7 @@
 //! # }
 //! ```
 
+use crate::models::PostId;
 use crate::path::api_path;
 use crate::{
     BlogIdentifier, CrabResult, Crabrave,
@@ -62,22 +63,12 @@ pub struct PostResponse {
 }
 
 /// Response from deleting a post
-///
-/// The live API returns `id` as a JSON number here (unlike post creation,
-/// which returns a string), alongside a redundant `id_string`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct DeleteResponse {
     /// Post ID that was deleted
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "crate::deserialize_opt_string_or_number"
-    )]
-    pub id: Option<String>,
-    /// String form of the deleted post's ID
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub id_string: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<PostId>,
 }
 
 /// Response from creating a post
@@ -85,7 +76,7 @@ pub struct DeleteResponse {
 #[non_exhaustive]
 pub struct CreatePostResponse {
     /// ID of the created post
-    pub id: String,
+    pub id: PostId,
 }
 
 /// Response from muting a post's notifications
@@ -443,7 +434,7 @@ impl CreatePostBuilder {
 pub struct EditPostBuilder {
     client: Crabrave,
     blog: BlogIdentifier,
-    id: String,
+    id: PostId,
     content: Option<Vec<ContentBlock>>,
     layout: Option<Vec<LayoutBlock>>,
     tags: Option<Vec<String>>,
@@ -455,7 +446,7 @@ pub struct EditPostBuilder {
 }
 
 impl EditPostBuilder {
-    pub(crate) fn new(client: Crabrave, blog: BlogIdentifier, id: String) -> Self {
+    pub(crate) fn new(client: Crabrave, blog: BlogIdentifier, id: PostId) -> Self {
         Self {
             client,
             blog,
@@ -611,7 +602,7 @@ impl EditPostBuilder {
             body["date"] = serde_json::json!(date);
         }
 
-        let path = api_path(&["blog", self.blog.as_str(), "posts", &self.id])?;
+        let path = api_path(&["blog", self.blog.as_str(), "posts", self.id.as_str()])?;
 
         // Use multipart if there are media sources, otherwise use regular JSON PUT
         if self.media_sources.is_empty() {
@@ -627,9 +618,9 @@ impl EditPostBuilder {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct EditPostResponse {
-    /// ID of the edited post
-    #[serde(default)]
-    pub id: String,
+    /// ID of the edited post, when the API returns it
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<PostId>,
 }
 
 /// Builder for reblogging a post
@@ -672,7 +663,7 @@ pub struct ReblogBuilder {
     client: Crabrave,
     blog: BlogIdentifier,
     parent_tumblelog_uuid: String,
-    id: String,
+    id: PostId,
     reblog_key: String,
     content: Option<Vec<ContentBlock>>,
     layout: Option<Vec<LayoutBlock>>,
@@ -685,7 +676,7 @@ impl ReblogBuilder {
         client: Crabrave,
         blog: BlogIdentifier,
         parent_tumblelog_uuid: String,
-        id: String,
+        id: PostId,
         reblog_key: String,
     ) -> Self {
         Self {
@@ -793,7 +784,7 @@ mod tests {
             .build()
             .unwrap();
         let blog = BlogIdentifier::from("my-blog");
-        let builder = EditPostBuilder::new(client, blog, "123456".to_string())
+        let builder = EditPostBuilder::new(client, blog, "123456".into())
             .add_block(crate::npf::ContentBlock::text("Updated content"))
             .tags(vec!["updated", "edited"])
             .state("published");
@@ -821,7 +812,7 @@ mod tests {
             client,
             blog,
             "parent-uuid".to_string(),
-            "123456".to_string(),
+            "123456".into(),
             "reblogkey".to_string(),
         )
         .comment("Great post!")
@@ -852,7 +843,7 @@ mod tests {
             client,
             blog,
             "parent-uuid".to_string(),
-            "123456".to_string(),
+            "123456".into(),
             "reblogkey".to_string(),
         )
         .add_block(crate::npf::ContentBlock::text("My thoughts on this"))
@@ -963,8 +954,7 @@ mod tests {
         let blog = BlogIdentifier::from("my-blog");
 
         let media_source = MediaSource::from_bytes("updated.jpg", vec![1, 2, 3]);
-        let builder =
-            EditPostBuilder::new(client, blog, "123456".to_string()).add_image(media_source);
+        let builder = EditPostBuilder::new(client, blog, "123456".into()).add_image(media_source);
 
         assert!(builder.content.is_some());
         assert_eq!(builder.content.as_ref().unwrap().len(), 1);
@@ -1025,8 +1015,7 @@ mod tests {
         let blog = BlogIdentifier::from("my-blog");
 
         let media_source = MediaSource::from_bytes("updated.mp3", vec![1, 2, 3]);
-        let builder =
-            EditPostBuilder::new(client, blog, "123456".to_string()).add_audio(media_source);
+        let builder = EditPostBuilder::new(client, blog, "123456".into()).add_audio(media_source);
 
         assert!(builder.content.is_some());
         assert_eq!(builder.content.as_ref().unwrap().len(), 1);

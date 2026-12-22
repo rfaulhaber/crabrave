@@ -1,6 +1,6 @@
 //! User-related API endpoints
 
-use crate::models::{Link, Links};
+use crate::models::{Link, Links, PostId};
 use crate::page::NextPage;
 use crate::path::api_path;
 use crate::{
@@ -267,11 +267,11 @@ impl Users {
     /// - Daily like limit has been reached (1000/day)
     pub async fn like(
         &self,
-        post_id: u64,
+        post_id: impl Into<PostId>,
         reblog_key: impl Into<String>,
     ) -> CrabResult<EmptyResponse> {
         let body = LikeRequest {
-            id: post_id,
+            id: post_id.into(),
             reblog_key: reblog_key.into(),
         };
         self.client.post_json("user/like", &body).await
@@ -308,11 +308,11 @@ impl Users {
     /// - The reblog key is invalid
     pub async fn unlike(
         &self,
-        post_id: u64,
+        post_id: impl Into<PostId>,
         reblog_key: impl Into<String>,
     ) -> CrabResult<EmptyResponse> {
         let body = LikeRequest {
-            id: post_id,
+            id: post_id.into(),
             reblog_key: reblog_key.into(),
         };
         self.client.post_json("user/unlike", &body).await
@@ -657,7 +657,7 @@ struct DashboardQuery {
 
     /// Return posts after this ID
     #[serde(skip_serializing_if = "Option::is_none")]
-    since_id: Option<String>,
+    since_id: Option<PostId>,
 
     /// Include reblog information in responses
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -709,7 +709,7 @@ impl DashboardBuilder {
     }
 
     /// Returns posts after this ID
-    pub fn since_id(mut self, id: impl Into<String>) -> Self {
+    pub fn since_id(mut self, id: impl Into<PostId>) -> Self {
         self.query.since_id = Some(id.into());
         self
     }
@@ -770,9 +770,22 @@ struct FollowRequest {
 #[derive(Debug, Serialize)]
 struct LikeRequest {
     /// The post ID to like/unlike
-    id: u64,
+    #[serde(serialize_with = "as_number_if_numeric")]
+    id: PostId,
     /// The reblog key for the post
     reblog_key: String,
+}
+
+/// Writes the ID as the number that Tumblr documents for likes, falling back
+/// to text for one that isn't numeric.
+fn as_number_if_numeric<S: serde::Serializer>(
+    id: &PostId,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    match id.as_str().parse::<u64>() {
+        Ok(number) => serializer.serialize_u64(number),
+        Err(_) => id.serialize(serializer),
+    }
 }
 
 /// Response from follow/unfollow operations

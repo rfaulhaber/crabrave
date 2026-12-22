@@ -1107,7 +1107,7 @@ async fn test_blog_notifications_with_omit_post_ids() {
     assert_eq!(notifs.notifications.len(), 1);
     assert_eq!(
         notifs.notifications[0].target_post_id,
-        Some("333333".to_string())
+        Some("333333".into())
     );
 }
 
@@ -1549,11 +1549,9 @@ async fn test_delete_post() {
         .await;
 
     assert!(result.is_ok());
-    // The live API returns `id` as a JSON number plus `id_string`; both must
-    // deserialize to the same value.
+    // The live API returns this ID as a JSON number.
     let response = result.unwrap();
-    assert_eq!(response.id, Some("823667986154094592".to_string()));
-    assert_eq!(response.id_string, Some("823667986154094592".to_string()));
+    assert_eq!(response.id.unwrap(), "823667986154094592");
 }
 
 #[tokio::test]
@@ -2443,7 +2441,7 @@ async fn test_edit_post_npf() {
 
     assert!(result.is_ok(), "Failed with: {:?}", result);
     let edit_response = result.unwrap();
-    assert_eq!(edit_response.id, "123456");
+    assert_eq!(edit_response.id.unwrap(), "123456");
 }
 
 #[tokio::test]
@@ -2476,7 +2474,7 @@ async fn test_edit_post_npf_with_state() {
 
     assert!(result.is_ok(), "Failed with: {:?}", result);
     let edit_response = result.unwrap();
-    assert_eq!(edit_response.id, "789012");
+    assert_eq!(edit_response.id.unwrap(), "789012");
 }
 
 #[tokio::test]
