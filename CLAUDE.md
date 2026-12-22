@@ -211,9 +211,8 @@ crab.users().remove_filtered_content("trigger warning").await?
 
 **Posts API** (`handlers/posts.rs`)
 ```rust
-// Get a specific post (post_format selects npf/legacy serving)
+// Get a specific post (always NPF; legacy posts are converted)
 crab.blogs("my-blog").post("123456").get().await?
-crab.blogs("my-blog").post("123456").post_format(PostFormat::Legacy).get().await?
 
 // Create posts using NPF
 crab.blogs("my-blog")
@@ -272,7 +271,6 @@ crab.blogs("my-blog").post("123456").unmute().await?
 // Search posts by tag
 crab.tagged("photography").limit(20).send().await?
 crab.tagged("art").before(1234567890).send().await?
-crab.tagged("rust").filter("text").send().await?
 ```
 
 **Communities API** (`handlers/communities.rs`)

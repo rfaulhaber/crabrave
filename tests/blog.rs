@@ -1,12 +1,12 @@
 //! Mock server tests for Phase 5 `blog.rs` additions: `sort`/`filter`/`reblog_info`/
 //! `notes_info` on the posts endpoint, indexed multi-value query encoding for tags
-//! and notification filters, timed post muting, `post_format`, and the new
+//! and notification filters, timed post muting, and the new
 //! `Notification`/`Post` fields.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use crabrave::Crabrave;
-use crabrave::handlers::blog::{NotificationType, Post, PostFilter, PostFormat, SortOrder};
+use crabrave::handlers::blog::{NotificationType, Post, PostFilter, SortOrder};
 use wiremock::matchers::{body_json, method, path, query_param, query_param_is_missing};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -159,37 +159,6 @@ async fn test_unmute_sends_delete_to_mute_path() {
         .blogs(TEST_BLOG_NAME)
         .post("123456789")
         .unmute()
-        .await;
-
-    assert!(result.is_ok(), "Failed with: {:?}", result);
-}
-
-#[tokio::test]
-async fn test_post_get_with_legacy_format_sends_query_param() {
-    let mock_server = MockServer::start().await;
-
-    Mock::given(method("GET"))
-        .and(path(format!("/blog/{TEST_BLOG_NAME}/posts/123456789")))
-        .and(query_param("post_format", "legacy"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "meta": { "status": 200, "msg": "OK" },
-            "response": {
-                "id_string": "123456789",
-                "blog_name": TEST_BLOG_NAME,
-                "post_url": "https://crabrave.tumblr.com/post/123456789",
-                "type": "blocks",
-                "timestamp": 1782713987
-            }
-        })))
-        .mount(&mock_server)
-        .await;
-
-    let client = test_client(&mock_server).await;
-    let result = client
-        .blogs(TEST_BLOG_NAME)
-        .post("123456789")
-        .post_format(PostFormat::Legacy)
-        .get()
         .await;
 
     assert!(result.is_ok(), "Failed with: {:?}", result);
