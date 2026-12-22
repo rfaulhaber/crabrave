@@ -2545,7 +2545,7 @@ impl BlogPost {
     ///     .post("123456")
     ///     .edit()
     ///     .content(vec![
-    ///         ContentBlock::heading("Updated Title", 1),
+    ///         ContentBlock::heading("Updated Title"),
     ///         ContentBlock::text("Updated content!"),
     ///     ])
     ///     .tags(vec!["updated"])

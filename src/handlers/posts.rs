@@ -498,7 +498,7 @@ impl CreatePostBuilder {
 ///     .post("123456")
 ///     .edit()
 ///     .content(vec![
-///         ContentBlock::heading("Updated Title", 1),
+///         ContentBlock::heading("Updated Title"),
 ///         ContentBlock::text("Updated content with NPF!"),
 ///     ])
 ///     .tags(vec!["updated", "npf"])
@@ -807,7 +807,7 @@ pub struct EditPostResponse {
 /// crab.blogs("my-blog")
 ///     .reblog("parent-blog-uuid", "123456", "reblogkey")
 ///     .content(vec![
-///         ContentBlock::heading("My thoughts", 1),
+///         ContentBlock::heading("My thoughts"),
 ///         ContentBlock::text("This is a really interesting post!"),
 ///     ])
 ///     .send()

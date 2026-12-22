@@ -625,16 +625,21 @@ impl ContentBlock {
         }
     }
 
-    /// Creates a heading text block
-    pub fn heading(text: impl Into<String>, level: u8) -> Self {
-        let subtype = match level {
-            1 => "heading1",
-            2 => "heading2",
-            _ => "heading1",
-        };
+    /// Creates a post heading, a text block with the `heading1` subtype
+    pub fn heading(text: impl Into<String>) -> Self {
         ContentBlock::Text {
             text: text.into(),
-            subtype: Some(subtype.to_string()),
+            subtype: Some("heading1".to_string()),
+            formatting: None,
+            indent_level: None,
+        }
+    }
+
+    /// Creates a section subheading, a text block with the `heading2` subtype
+    pub fn subheading(text: impl Into<String>) -> Self {
+        ContentBlock::Text {
+            text: text.into(),
+            subtype: Some("heading2".to_string()),
             formatting: None,
             indent_level: None,
         }
@@ -700,12 +705,17 @@ impl ContentBlock {
         }
     }
 
-    /// Creates a video content block from a URL (for external providers)
-    pub fn video(url: impl Into<String>) -> Self {
+    /// Creates a video content block from a URL, for external providers.
+    ///
+    /// `provider` names the trusted third party that hosts the video, such as
+    /// `"youtube"` or `"vimeo"`. Tumblr assumes a block without one is native
+    /// Tumblr video. To upload a video, use
+    /// [`add_video`](crate::handlers::posts::CreatePostBuilder::add_video).
+    pub fn video(url: impl Into<String>, provider: impl Into<String>) -> Self {
         ContentBlock::Video {
             media: None,
             url: Some(url.into()),
-            provider: None,
+            provider: Some(provider.into()),
             embed_html: None,
             embed_iframe: None,
             embed_url: None,
@@ -1167,13 +1177,17 @@ mod tests {
 
     #[test]
     fn test_heading_block_creation() {
-        let block = ContentBlock::heading("Title", 1);
-        match block {
-            ContentBlock::Text { text, subtype, .. } => {
-                assert_eq!(text, "Title");
-                assert_eq!(subtype, Some("heading1".to_string()));
+        for (block, expected) in [
+            (ContentBlock::heading("Title"), "heading1"),
+            (ContentBlock::subheading("Title"), "heading2"),
+        ] {
+            match block {
+                ContentBlock::Text { text, subtype, .. } => {
+                    assert_eq!(text, "Title");
+                    assert_eq!(subtype.as_deref(), Some(expected));
+                }
+                _ => panic!("Expected text block"),
             }
-            _ => panic!("Expected text block"),
         }
     }
 
@@ -1220,14 +1234,15 @@ mod tests {
 
     #[test]
     fn test_video_block_creation() {
-        let block = ContentBlock::video("https://youtube.com/watch?v=abc");
-        match block {
-            ContentBlock::Video { url, media, .. } => {
-                assert_eq!(url, Some("https://youtube.com/watch?v=abc".to_string()));
-                assert!(media.is_none());
-            }
-            _ => panic!("Expected video block"),
-        }
+        let block = ContentBlock::video("https://youtube.com/watch?v=abc", "youtube");
+        assert_eq!(
+            serde_json::to_value(&block).unwrap(),
+            serde_json::json!({
+                "type": "video",
+                "url": "https://youtube.com/watch?v=abc",
+                "provider": "youtube"
+            })
+        );
     }
 
     #[test]
