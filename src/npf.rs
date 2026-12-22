@@ -5,6 +5,7 @@
 //!
 //! See [this](https://www.tumblr.com/docs/npf) for Tumblr's NPF specification.
 
+use crate::models::PostId;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::ops::Range;
 
@@ -546,12 +547,8 @@ pub struct AppAttribution {
 #[non_exhaustive]
 pub struct AttributionPost {
     /// Post ID
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "crate::deserialize_opt_string_or_number"
-    )]
-    pub id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<PostId>,
 }
 
 /// Blog data for attribution
@@ -1187,7 +1184,7 @@ impl AppAttribution {
 
 impl AttributionPost {
     /// Creates a reference to the post with the given ID
-    pub fn new(id: impl Into<String>) -> Self {
+    pub fn new(id: impl Into<PostId>) -> Self {
         Self {
             id: Some(id.into()),
         }

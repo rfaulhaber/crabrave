@@ -174,7 +174,7 @@ async fn test_edit_post_resends_publish_on_to_keep_schedule() {
         .await;
 
     assert!(result.is_ok(), "Failed with: {:?}", result);
-    assert_eq!(result.unwrap().id, "123456");
+    assert_eq!(result.unwrap().id.unwrap(), "123456");
 }
 
 #[tokio::test]
@@ -209,7 +209,7 @@ async fn test_edit_post_sends_date_for_backdating() {
         .await;
 
     assert!(result.is_ok(), "Failed with: {:?}", result);
-    assert_eq!(result.unwrap().id, "654321");
+    assert_eq!(result.unwrap().id.unwrap(), "654321");
 }
 
 #[tokio::test]
@@ -242,5 +242,5 @@ async fn test_edit_post_omits_publish_on_and_date_when_unset() {
         .await;
 
     assert!(result.is_ok(), "Failed with: {:?}", result);
-    assert_eq!(result.unwrap().id, "999000");
+    assert_eq!(result.unwrap().id.unwrap(), "999000");
 }

@@ -6,7 +6,7 @@
 //! Communities is a beta feature; Tumblr documents that these endpoints may
 //! change in backwards-incompatible ways until the feature is fully released.
 
-use crate::models::{Link, Links};
+use crate::models::{Link, Links, PostId};
 use crate::npf::MediaObject;
 use crate::page::NextPage;
 use crate::path::api_path;
@@ -787,11 +787,17 @@ impl Communities {
     /// ```
     pub async fn add_reaction(
         &self,
-        post_id: impl Into<String>,
+        post_id: impl Into<PostId>,
         reaction: Reaction,
     ) -> CrabResult<EmptyResponse> {
-        let post_id: String = post_id.into();
-        let path = api_path(&["communities", &self.handle, "posts", &post_id, "reactions"])?;
+        let post_id: PostId = post_id.into();
+        let path = api_path(&[
+            "communities",
+            &self.handle,
+            "posts",
+            post_id.as_str(),
+            "reactions",
+        ])?;
         self.client.put_json(&path, &reaction).await
     }
 
@@ -822,16 +828,16 @@ impl Communities {
     /// ```
     pub async fn remove_reaction(
         &self,
-        post_id: impl Into<String>,
+        post_id: impl Into<PostId>,
         reaction_id: impl Into<String>,
     ) -> CrabResult<EmptyResponse> {
-        let post_id: String = post_id.into();
+        let post_id: PostId = post_id.into();
         let reaction_id: String = reaction_id.into();
         let path = api_path(&[
             "communities",
             &self.handle,
             "posts",
-            &post_id,
+            post_id.as_str(),
             "reactions",
             &reaction_id,
         ])?;
@@ -868,10 +874,16 @@ impl Communities {
     /// ```
     pub async fn moderated_post(
         &self,
-        post_id: impl Into<String>,
+        post_id: impl Into<PostId>,
     ) -> CrabResult<ModeratedPostResponse> {
-        let post_id: String = post_id.into();
-        let path = api_path(&["communities", &self.handle, "moderation", "posts", &post_id])?;
+        let post_id: PostId = post_id.into();
+        let path = api_path(&[
+            "communities",
+            &self.handle,
+            "moderation",
+            "posts",
+            post_id.as_str(),
+        ])?;
         self.client.get_path(&path).await
     }
 
@@ -903,9 +915,15 @@ impl Communities {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn moderate_post(&self, post_id: impl Into<String>) -> CrabResult<EmptyResponse> {
-        let post_id: String = post_id.into();
-        let path = api_path(&["communities", &self.handle, "moderation", "posts", &post_id])?;
+    pub async fn moderate_post(&self, post_id: impl Into<PostId>) -> CrabResult<EmptyResponse> {
+        let post_id: PostId = post_id.into();
+        let path = api_path(&[
+            "communities",
+            &self.handle,
+            "moderation",
+            "posts",
+            post_id.as_str(),
+        ])?;
         self.client.delete_path(&path).await
     }
 
@@ -937,9 +955,15 @@ impl Communities {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn restore_post(&self, post_id: impl Into<String>) -> CrabResult<EmptyResponse> {
-        let post_id: String = post_id.into();
-        let path = api_path(&["communities", &self.handle, "moderation", "posts", &post_id])?;
+    pub async fn restore_post(&self, post_id: impl Into<PostId>) -> CrabResult<EmptyResponse> {
+        let post_id: PostId = post_id.into();
+        let path = api_path(&[
+            "communities",
+            &self.handle,
+            "moderation",
+            "posts",
+            post_id.as_str(),
+        ])?;
         self.client.put_json(&path, &serde_json::json!({})).await
     }
 }

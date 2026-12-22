@@ -1,6 +1,6 @@
 //! Data models for the Tumblr API
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::fmt;
 
 /// Identifier for a Tumblr blog
@@ -58,6 +58,124 @@ impl From<String> for BlogIdentifier {
 impl From<&str> for BlogIdentifier {
     fn from(s: &str) -> Self {
         BlogIdentifier::from(s.to_string())
+    }
+}
+
+/// The ID of a Tumblr post
+///
+/// Every method that takes a post ID accepts a `PostId`, a reference to one,
+/// text, or a `u64`:
+///
+/// ```no_run
+/// # async fn example(crab: crabrave::Crabrave) -> Result<(), crabrave::CrabError> {
+/// let post = crab.blogs("staff").post(123456789).get().await?;
+/// crab.users().like(&post.id, &post.reblog_key).await?;
+/// # Ok(())
+/// # }
+/// ```
+///
+/// The ID is kept as text. Tumblr documents a separate "anonymous post ID" for
+/// asks and submissions without saying that it is a number.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+#[serde(transparent)]
+pub struct PostId(String);
+
+impl PostId {
+    /// Returns the ID as text
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for PostId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl AsRef<str> for PostId {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<String> for PostId {
+    fn from(id: String) -> Self {
+        Self(id)
+    }
+}
+
+impl From<&String> for PostId {
+    fn from(id: &String) -> Self {
+        Self(id.clone())
+    }
+}
+
+impl From<&str> for PostId {
+    fn from(id: &str) -> Self {
+        Self(id.to_string())
+    }
+}
+
+// The only integer conversion: with a second one, the compiler could not pick
+// a type for a literal such as `post(123)`.
+impl From<u64> for PostId {
+    fn from(id: u64) -> Self {
+        Self(id.to_string())
+    }
+}
+
+impl From<&PostId> for PostId {
+    fn from(id: &PostId) -> Self {
+        id.clone()
+    }
+}
+
+impl From<PostId> for String {
+    fn from(id: PostId) -> Self {
+        id.0
+    }
+}
+
+impl PartialEq<str> for PostId {
+    fn eq(&self, other: &str) -> bool {
+        self.0 == other
+    }
+}
+
+impl PartialEq<&str> for PostId {
+    fn eq(&self, other: &&str) -> bool {
+        self.0 == *other
+    }
+}
+
+/// Accepts a string or a number, because Tumblr sends both depending on the
+/// endpoint.
+impl<'de> Deserialize<'de> for PostId {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct PostIdVisitor;
+
+        impl serde::de::Visitor<'_> for PostIdVisitor {
+            type Value = PostId;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a post ID as a string or a whole number")
+            }
+
+            fn visit_u64<E>(self, id: u64) -> Result<PostId, E> {
+                Ok(id.into())
+            }
+
+            fn visit_str<E>(self, id: &str) -> Result<PostId, E> {
+                Ok(id.into())
+            }
+
+            fn visit_string<E>(self, id: String) -> Result<PostId, E> {
+                Ok(id.into())
+            }
+        }
+
+        deserializer.deserialize_any(PostIdVisitor)
     }
 }
 

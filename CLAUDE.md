@@ -120,6 +120,7 @@ The project uses a modular structure with the main library in `lib.rs` and speci
 **Models** (`models.rs`)
 - `Blog`, `User` - Core data structures
 - `BlogIdentifier` - Enum supporting name/hostname/UUID
+- `PostId` - Every post ID, in responses and as `impl Into<PostId>` in arguments. Text inside, because not every ID is documented as numeric; `like`/`unlike` still send a JSON number
 - `Page<T>` - Pagination wrapper with total count and next page links
 - `Links`/`Link` - Tumblr's `_links`, exposed as `links` on every list response that has them. List builders take `links.next` in `next_page(&link)`, which goes through `get_page` in `page.rs`
 - `TumblrmartAccessories`, `Badge` - Premium features
@@ -195,8 +196,8 @@ crab.users().unfollow("blog").await?
 crab.users().joined_communities().await?
 
 // Like/unlike posts
-crab.users().like(post_id, reblog_key).await?
-crab.users().unlike(post_id, reblog_key).await?
+crab.users().like(&post.id, &post.reblog_key).await?
+crab.users().unlike(&post.id, &post.reblog_key).await?
 
 // Filtered tags management
 crab.users().filtered_tags().limit(20).send().await?

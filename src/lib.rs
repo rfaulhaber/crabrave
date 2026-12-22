@@ -92,7 +92,7 @@ mod response;
 
 pub use error::{ApiErrorDetail, CrabError, CrabResult};
 pub use handlers::{Blogs, Communities, Tagged, Users};
-pub use models::{Blog, BlogIdentifier, Page, User};
+pub use models::{Blog, BlogIdentifier, Page, PostId, User};
 pub use response::{ApiResponse, EmptyResponse, Meta};
 
 use reqwest::header::{AUTHORIZATION, HeaderMap};
@@ -989,9 +989,8 @@ where
     }
 }
 
-/// Deserializes an optional ID leniently: Tumblr is inconsistent about
-/// whether IDs arrive as JSON strings or numbers (post creation returns a
-/// string, post deletion a number), so accept both as `String`.
+/// Deserializes an optional value that Tumblr sends as either a JSON string or
+/// a number, keeping it as a `String`.
 pub(crate) fn deserialize_opt_string_or_number<'de, D>(
     deserializer: D,
 ) -> Result<Option<String>, D::Error>
