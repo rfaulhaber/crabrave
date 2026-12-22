@@ -2045,8 +2045,11 @@ pub struct PostsResponse {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Post {
     // === Identification ===
-    /// Post ID (uses id_string from API for precision with large IDs)
-    #[serde(rename(deserialize = "id_string"))]
+    /// Post ID
+    ///
+    /// Read from and written to `id_string`. The API also sends a numeric
+    /// `id`, which loses precision in consumers that parse numbers as doubles.
+    #[serde(rename = "id_string")]
     pub id: String,
     /// Name of the blog that created this post
     pub blog_name: String,
