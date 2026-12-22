@@ -395,7 +395,7 @@ All complex queries use type-safe builders:
 ### Dependencies
 
 **Core:**
-- `reqwest`: HTTP client with features: json, multipart, rustls-tls, charset, system-proxy
+- `reqwest`: HTTP client with features: json, multipart, query, rustls, charset, system-proxy
 - `serde`/`serde_json`: JSON serialization
 - `serde_urlencoded`: Query parameter encoding
 - `thiserror`: Custom error types
@@ -435,7 +435,8 @@ All complex queries use type-safe builders:
 ## Important Notes
 
 - Uses Rust edition 2024
-- TLS uses `rustls-tls` rather than native-tls for better portability
+- TLS uses reqwest's `rustls` feature rather than native-tls for better portability. Certificates are verified against the operating system's trust store, so minimal containers need a CA bundle installed
+- `oauth2` is built without its `reqwest` feature because it only supports reqwest 0.12; `oauth.rs` adapts its requests to crabrave's client
 - User-Agent header is **required** by Tumblr API (apps may be suspended without it)
 - The library has no runtime dependencies - users bring their own async runtime (tokio, async-std, etc.)
 - Strict clippy configuration enforces no unwrap/expect/panic/todo/print in production code
