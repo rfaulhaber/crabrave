@@ -427,7 +427,11 @@ pub enum Attribution {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AttributionPost {
     /// Post ID
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::deserialize_opt_string_or_number"
+    )]
     pub id: Option<String>,
 }
 
