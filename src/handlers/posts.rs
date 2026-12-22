@@ -37,6 +37,7 @@
 //! # }
 //! ```
 
+use crate::path::api_path;
 use crate::{
     BlogIdentifier, CrabResult, Crabrave,
     handlers::blog::Post,
@@ -456,7 +457,7 @@ impl CreatePostBuilder {
             body["date"] = serde_json::json!(date);
         }
 
-        let path = format!("blog/{}/posts", self.blog.as_str());
+        let path = api_path(&["blog", self.blog.as_str(), "posts"])?;
 
         // Use multipart if there are media sources, otherwise use regular JSON POST
         if self.media_sources.is_empty() {
@@ -740,7 +741,7 @@ impl EditPostBuilder {
             body["date"] = serde_json::json!(date);
         }
 
-        let path = format!("blog/{}/posts/{}", self.blog.as_str(), self.id);
+        let path = api_path(&["blog", self.blog.as_str(), "posts", &self.id])?;
 
         // Use multipart if there are media sources, otherwise use regular JSON PUT
         if self.media_sources.is_empty() {
@@ -902,7 +903,7 @@ impl ReblogBuilder {
             body["state"] = serde_json::json!(state);
         }
 
-        let path = format!("blog/{}/posts", self.blog.as_str());
+        let path = api_path(&["blog", self.blog.as_str(), "posts"])?;
         self.client.post(&path, &body).await
     }
 }

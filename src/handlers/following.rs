@@ -1,5 +1,6 @@
 //! Following is its own module as the list can be retrieved relative to a blog or a user. They return the same information.
 
+use crate::path::api_path;
 use crate::{Blog, BlogIdentifier, CrabResult, Crabrave};
 use serde::{Deserialize, Serialize};
 
@@ -59,7 +60,7 @@ impl FollowingBuilder {
         match self.blog {
             Some(id) => {
                 self.client
-                    .get_with_query(format!("blog/{}/following", id).as_str(), &self.query)
+                    .get_with_query(&api_path(&["blog", id.as_str(), "following"])?, &self.query)
                     .await
             }
             None => {

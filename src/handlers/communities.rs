@@ -7,6 +7,7 @@
 //! change in backwards-incompatible ways until the feature is fully released.
 
 use crate::npf::MediaObject;
+use crate::path::api_path;
 use crate::{Blog, BlogIdentifier, CrabError, CrabResult, Crabrave, EmptyResponse};
 use serde::{Deserialize, Serialize};
 
@@ -74,7 +75,7 @@ impl Communities {
     /// # }
     /// ```
     pub async fn info(&self) -> CrabResult<Community> {
-        let path = format!("communities/{}", self.handle);
+        let path = api_path(&["communities", &self.handle])?;
         self.client.get(&path).await
     }
 
@@ -104,7 +105,7 @@ impl Communities {
     /// # }
     /// ```
     pub async fn info_for_edit(&self) -> CrabResult<Community> {
-        let path = format!("communities/{}", self.handle);
+        let path = api_path(&["communities", &self.handle])?;
         self.client
             .get_with_query(&path, &ContextQuery { context: "edit" })
             .await
@@ -237,7 +238,7 @@ impl Communities {
     }
 
     async fn join_inner(&self, invite_hash: Option<String>) -> CrabResult<EmptyResponse> {
-        let path = format!("communities/{}/members", self.handle);
+        let path = api_path(&["communities", &self.handle, "members"])?;
         self.client.put(&path, &JoinRequest { invite_hash }).await
     }
 
@@ -272,7 +273,7 @@ impl Communities {
     /// - API returns an error
     pub async fn leave(&self, blog: impl Into<BlogIdentifier>) -> CrabResult<EmptyResponse> {
         let blog_id: BlogIdentifier = blog.into();
-        let path = format!("communities/{}/members/{}", self.handle, blog_id.as_str());
+        let path = api_path(&["communities", &self.handle, "members", blog_id.as_str()])?;
         self.client.delete(&path).await
     }
 
@@ -385,7 +386,7 @@ impl Communities {
         ban_user: Option<bool>,
     ) -> CrabResult<EmptyResponse> {
         let blog_id: BlogIdentifier = blog.into();
-        let path = format!("communities/{}/members/{}", self.handle, blog_id.as_str());
+        let path = api_path(&["communities", &self.handle, "members", blog_id.as_str()])?;
         let (reason, note) = reason.into_wire();
         self.client
             .delete_with_body(
@@ -443,7 +444,7 @@ impl Communities {
         }
 
         let blog_id: BlogIdentifier = blog.into();
-        let path = format!("communities/{}/members/{}", self.handle, blog_id.as_str());
+        let path = api_path(&["communities", &self.handle, "members", blog_id.as_str()])?;
         self.client.put(&path, &ChangeRoleRequest { role }).await
     }
 
@@ -466,7 +467,7 @@ impl Communities {
     /// # }
     /// ```
     pub async fn mute(&self) -> CrabResult<EmptyResponse> {
-        let path = format!("communities/{}/mute", self.handle);
+        let path = api_path(&["communities", &self.handle, "mute"])?;
         self.client.put(&path, &serde_json::json!({})).await
     }
 
@@ -487,7 +488,7 @@ impl Communities {
     /// # }
     /// ```
     pub async fn unmute(&self) -> CrabResult<EmptyResponse> {
-        let path = format!("communities/{}/mute", self.handle);
+        let path = api_path(&["communities", &self.handle, "mute"])?;
         self.client.delete(&path).await
     }
 
@@ -589,7 +590,7 @@ impl Communities {
         message: Option<String>,
     ) -> CrabResult<EmptyResponse> {
         let blog_id: BlogIdentifier = blog.into();
-        let path = format!("communities/{}/invitations", self.handle);
+        let path = api_path(&["communities", &self.handle, "invitations"])?;
         self.client
             .put(
                 &path,
@@ -631,11 +632,7 @@ impl Communities {
         blog: impl Into<BlogIdentifier>,
     ) -> CrabResult<EmptyResponse> {
         let blog_id: BlogIdentifier = blog.into();
-        let path = format!(
-            "communities/{}/invitations/{}",
-            self.handle,
-            blog_id.as_str()
-        );
+        let path = api_path(&["communities", &self.handle, "invitations", blog_id.as_str()])?;
         self.client.delete(&path).await
     }
 
@@ -670,11 +667,7 @@ impl Communities {
         blog: impl Into<BlogIdentifier>,
     ) -> CrabResult<EmptyResponse> {
         let blog_id: BlogIdentifier = blog.into();
-        let path = format!(
-            "communities/{}/invitations/{}",
-            self.handle,
-            blog_id.as_str()
-        );
+        let path = api_path(&["communities", &self.handle, "invitations", blog_id.as_str()])?;
         self.client
             .delete_with_query(
                 &path,
@@ -722,11 +715,7 @@ impl Communities {
         blog: impl Into<BlogIdentifier>,
     ) -> CrabResult<InvitationStatus> {
         let blog_id: BlogIdentifier = blog.into();
-        let path = format!(
-            "communities/{}/invitations/{}",
-            self.handle,
-            blog_id.as_str()
-        );
+        let path = api_path(&["communities", &self.handle, "invitations", blog_id.as_str()])?;
         self.client.get(&path).await
     }
 
@@ -758,7 +747,7 @@ impl Communities {
     /// Returns 403 with error code 23017 if invite links are disabled for the
     /// community, or 23012 if the user is not allowed to regenerate the link.
     pub async fn regenerate_invite_url(&self) -> CrabResult<InviteLinkResponse> {
-        let path = format!("communities/{}/invite_hash", self.handle);
+        let path = api_path(&["communities", &self.handle, "invite_hash"])?;
         self.client.post(&path, &serde_json::json!({})).await
     }
 
@@ -795,11 +784,8 @@ impl Communities {
         post_id: impl Into<String>,
         reaction: Reaction,
     ) -> CrabResult<EmptyResponse> {
-        let path = format!(
-            "communities/{}/posts/{}/reactions",
-            self.handle,
-            post_id.into()
-        );
+        let post_id: String = post_id.into();
+        let path = api_path(&["communities", &self.handle, "posts", &post_id, "reactions"])?;
         self.client.put(&path, &reaction).await
     }
 
@@ -833,12 +819,16 @@ impl Communities {
         post_id: impl Into<String>,
         reaction_id: impl Into<String>,
     ) -> CrabResult<EmptyResponse> {
-        let path = format!(
-            "communities/{}/posts/{}/reactions/{}",
-            self.handle,
-            post_id.into(),
-            reaction_id.into()
-        );
+        let post_id: String = post_id.into();
+        let reaction_id: String = reaction_id.into();
+        let path = api_path(&[
+            "communities",
+            &self.handle,
+            "posts",
+            &post_id,
+            "reactions",
+            &reaction_id,
+        ])?;
         self.client.delete(&path).await
     }
 
@@ -874,11 +864,8 @@ impl Communities {
         &self,
         post_id: impl Into<String>,
     ) -> CrabResult<ModeratedPostResponse> {
-        let path = format!(
-            "communities/{}/moderation/posts/{}",
-            self.handle,
-            post_id.into()
-        );
+        let post_id: String = post_id.into();
+        let path = api_path(&["communities", &self.handle, "moderation", "posts", &post_id])?;
         self.client.get(&path).await
     }
 
@@ -911,11 +898,8 @@ impl Communities {
     /// # }
     /// ```
     pub async fn moderate_post(&self, post_id: impl Into<String>) -> CrabResult<EmptyResponse> {
-        let path = format!(
-            "communities/{}/moderation/posts/{}",
-            self.handle,
-            post_id.into()
-        );
+        let post_id: String = post_id.into();
+        let path = api_path(&["communities", &self.handle, "moderation", "posts", &post_id])?;
         self.client.delete(&path).await
     }
 
@@ -948,11 +932,8 @@ impl Communities {
     /// # }
     /// ```
     pub async fn restore_post(&self, post_id: impl Into<String>) -> CrabResult<EmptyResponse> {
-        let path = format!(
-            "communities/{}/moderation/posts/{}",
-            self.handle,
-            post_id.into()
-        );
+        let post_id: String = post_id.into();
+        let path = api_path(&["communities", &self.handle, "moderation", "posts", &post_id])?;
         self.client.put(&path, &serde_json::json!({})).await
     }
 }
@@ -1549,7 +1530,7 @@ impl TimelineBuilder {
         // npf=true is undocumented for this endpoint but honored by the live
         // API; without it, elements arrive in legacy (non-blocks) format.
         self.query.npf = Some(true);
-        let path = format!("communities/{}/timeline", self.handle);
+        let path = api_path(&["communities", &self.handle, "timeline"])?;
         let envelope: TimelineEnvelope = self.client.get_with_query(&path, &self.query).await?;
         Ok(envelope.timeline)
     }
@@ -1623,7 +1604,7 @@ impl MembersBuilder {
     /// - Network request fails
     /// - API returns an error
     pub async fn send(self) -> CrabResult<MembersResponse> {
-        let path = format!("communities/{}/members", self.handle);
+        let path = api_path(&["communities", &self.handle, "members"])?;
         self.client.get_with_query(&path, &self.query).await
     }
 }
@@ -1669,7 +1650,7 @@ impl InvitationsBuilder {
     /// - Network request fails
     /// - API returns an error
     pub async fn send(self) -> CrabResult<InvitationsResponse> {
-        let path = format!("communities/{}/invitations", self.handle);
+        let path = api_path(&["communities", &self.handle, "invitations"])?;
         self.client.get_with_query(&path, &self.query).await
     }
 }
@@ -1810,7 +1791,7 @@ impl EditCommunityBuilder {
     /// - The API failed to save the community (503)
     /// - Network request fails
     pub async fn send(self) -> CrabResult<Community> {
-        let path = format!("communities/{}", self.handle);
+        let path = api_path(&["communities", &self.handle])?;
         self.client.put(&path, &self.body).await
     }
 }

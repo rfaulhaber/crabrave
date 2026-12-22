@@ -1,5 +1,6 @@
 //! Blog-related API endpoints
 
+use crate::path::api_path;
 use crate::{
     Blog, BlogIdentifier, CrabError, CrabResult, Crabrave, EmptyResponse,
     handlers::{following::FollowingBuilder, likes::LikesBuilder},
@@ -62,7 +63,7 @@ impl Blogs {
     /// - Network request fails
     /// - API returns an error
     pub async fn info(&self) -> CrabResult<BlogInfo> {
-        let path = format!("blog/{}/info", self.identifier.as_str());
+        let path = api_path(&["blog", self.identifier.as_str(), "info"])?;
         self.client.get(&path).await
     }
 
@@ -99,9 +100,14 @@ impl Blogs {
     /// for any non-2xx response, whatever its content type.
     pub async fn avatar(&self, size: Option<u16>) -> CrabResult<AvatarResponse> {
         let path = if let Some(size) = size {
-            format!("blog/{}/avatar/{}", self.identifier.as_str(), size)
+            api_path(&[
+                "blog",
+                self.identifier.as_str(),
+                "avatar",
+                &size.to_string(),
+            ])?
         } else {
-            format!("blog/{}/avatar", self.identifier.as_str())
+            api_path(&["blog", self.identifier.as_str(), "avatar"])?
         };
         self.client.get_avatar(&path).await
     }
@@ -114,7 +120,7 @@ impl Blogs {
         &self,
         blog: impl Into<BlogIdentifier>,
     ) -> CrabResult<BlockBlogResponse> {
-        let path = format!("blog/{}/blocks", self.identifier.as_str());
+        let path = api_path(&["blog", self.identifier.as_str(), "blocks"])?;
         let blog_id: BlogIdentifier = blog.into();
         self.client
             .post(
@@ -130,7 +136,7 @@ impl Blogs {
         &self,
         post_id: impl Into<String>,
     ) -> CrabResult<BlockBlogResponse> {
-        let path = format!("blog/{}/blocks", self.identifier.as_str());
+        let path = api_path(&["blog", self.identifier.as_str(), "blocks"])?;
         let post_id = post_id.into();
         self.client
             .post(&path, &BlockBlogRequest::Post { post_id })
@@ -142,7 +148,7 @@ impl Blogs {
         blogs: Vec<impl Into<String>>,
         force: bool,
     ) -> CrabResult<EmptyResponse> {
-        let path = format!("blog/{}/blocks/bulk", self.identifier.as_str());
+        let path = api_path(&["blog", self.identifier.as_str(), "blocks", "bulk"])?;
         let blogs_str = blogs
             .into_iter()
             .map(|b| b.into())
@@ -184,7 +190,7 @@ impl Blogs {
     /// # }
     /// ```
     pub async fn unblock(&self, blog: impl Into<BlogIdentifier>) -> CrabResult<EmptyResponse> {
-        let path = format!("blog/{}/blocks", self.identifier.as_str());
+        let path = api_path(&["blog", self.identifier.as_str(), "blocks"])?;
         let blog_id: BlogIdentifier = blog.into();
 
         self.client
@@ -216,7 +222,7 @@ impl Blogs {
     /// # }
     /// ```
     pub async fn unblock_all_anonymous(&self) -> CrabResult<EmptyResponse> {
-        let path = format!("blog/{}/blocks", self.identifier.as_str());
+        let path = api_path(&["blog", self.identifier.as_str(), "blocks"])?;
 
         self.client
             .delete_with_query(&path, &serde_json::json!({ "anonymous_only": true }))
@@ -243,7 +249,7 @@ impl Blogs {
             followed_by: bool,
         }
 
-        let path = format!("blog/{}/followed_by", self.identifier.as_str());
+        let path = api_path(&["blog", self.identifier.as_str(), "followed_by"])?;
         let resp: FollowedByResponse = self
             .client
             .get_with_query(&path, &[("query", blog_name.to_string())])
@@ -341,7 +347,13 @@ impl Blogs {
         post_id: impl Into<String>,
         insert_after: impl Into<String>,
     ) -> CrabResult<QueueActionResponse> {
-        let path = format!("blog/{}/posts/queue/reorder", self.identifier.as_str());
+        let path = api_path(&[
+            "blog",
+            self.identifier.as_str(),
+            "posts",
+            "queue",
+            "reorder",
+        ])?;
         let body = ReorderQueueRequest {
             post_id: post_id.into(),
             insert_after: insert_after.into(),
@@ -368,7 +380,13 @@ impl Blogs {
     /// # }
     /// ```
     pub async fn shuffle_queue(&self) -> CrabResult<QueueActionResponse> {
-        let path = format!("blog/{}/posts/queue/shuffle", self.identifier.as_str());
+        let path = api_path(&[
+            "blog",
+            self.identifier.as_str(),
+            "posts",
+            "queue",
+            "shuffle",
+        ])?;
         self.client.post(&path, &serde_json::json!({})).await
     }
 
@@ -589,11 +607,12 @@ impl Blogs {
     /// # }
     /// ```
     pub async fn page(&self, page_name: impl AsRef<str>) -> CrabResult<SinglePageResponse> {
-        let path = format!(
-            "blog/{}/pages/{}",
+        let path = api_path(&[
+            "blog",
             self.identifier.as_str(),
-            page_name.as_ref()
-        );
+            "pages",
+            page_name.as_ref(),
+        ])?;
         self.client.get(&path).await
     }
 
@@ -1006,7 +1025,7 @@ impl PostsBuilder {
 
         // Always request NPF format
         self.query.npf = Some(true);
-        let path = format!("blog/{}/posts", self.identifier.as_str());
+        let path = api_path(&["blog", self.identifier.as_str(), "posts"])?;
         self.client
             .get_with_query(&path, &self.query.to_pairs())
             .await
@@ -1089,7 +1108,7 @@ impl QueueBuilder {
     pub async fn send(mut self) -> CrabResult<QueueResponse> {
         // Always request NPF format
         self.query.npf = Some(true);
-        let path = format!("blog/{}/posts/queue", self.identifier.as_str());
+        let path = api_path(&["blog", self.identifier.as_str(), "posts", "queue"])?;
         self.client.get_with_query(&path, &self.query).await
     }
 }
@@ -1189,7 +1208,7 @@ impl DraftsBuilder {
     pub async fn send(mut self) -> CrabResult<DraftsResponse> {
         // Always request NPF format
         self.query.npf = Some(true);
-        let path = format!("blog/{}/posts/draft", self.identifier.as_str());
+        let path = api_path(&["blog", self.identifier.as_str(), "posts", "draft"])?;
         self.client.get_with_query(&path, &self.query).await
     }
 }
@@ -1293,7 +1312,7 @@ impl SubmissionBuilder {
     pub async fn send(mut self) -> CrabResult<SubmissionResponse> {
         // Always request NPF format
         self.query.npf = Some(true);
-        let path = format!("blog/{}/posts/submission", self.identifier.as_str());
+        let path = api_path(&["blog", self.identifier.as_str(), "posts", "submission"])?;
         self.client.get_with_query(&path, &self.query).await
     }
 }
@@ -1617,7 +1636,7 @@ impl NotificationsBuilder {
     /// - Network request fails
     /// - API returns an error
     pub async fn send(self) -> CrabResult<NotificationsResponse> {
-        let path = format!("blog/{}/notifications", self.identifier.as_str());
+        let path = api_path(&["blog", self.identifier.as_str(), "notifications"])?;
         self.client
             .get_with_query(&path, &self.query.to_pairs())
             .await
@@ -1939,7 +1958,7 @@ impl NotesBuilder {
     /// - Network request fails
     /// - API returns an error
     pub async fn send(self) -> CrabResult<NotesResponse> {
-        let path = format!("blog/{}/notes", self.identifier.as_str());
+        let path = api_path(&["blog", self.identifier.as_str(), "notes"])?;
         self.client.get_with_query(&path, &self.query).await
     }
 }
@@ -2021,7 +2040,7 @@ impl PagesBuilder {
     /// - Network request fails
     /// - API returns an error
     pub async fn send(self) -> CrabResult<PagesResponse> {
-        let path = format!("blog/{}/pages", self.identifier.as_str());
+        let path = api_path(&["blog", self.identifier.as_str(), "pages"])?;
         self.client.get_with_query(&path, &self.query).await
     }
 }
@@ -2372,7 +2391,7 @@ impl BlocksBuilder {
     }
 
     pub async fn send(self) -> CrabResult<BlocksResponse> {
-        let path = format!("blog/{}/blocks", self.identifier.as_str());
+        let path = api_path(&["blog", self.identifier.as_str(), "blocks"])?;
         self.client.get_with_query(&path, &self.query).await
     }
 }
@@ -2464,7 +2483,7 @@ impl FollowersBuilder {
     }
 
     pub async fn send(self) -> CrabResult<FollowersResponse> {
-        let path = format!("blog/{}/followers", self.identifier.as_str());
+        let path = api_path(&["blog", self.identifier.as_str(), "followers"])?;
         self.client.get_with_query(&path, &self.query).await
     }
 }
@@ -2499,7 +2518,7 @@ impl BlogPost {
     /// # }
     /// ```
     pub async fn get(self) -> CrabResult<Post> {
-        let path = format!("blog/{}/posts/{}", self.blog.as_str(), self.id);
+        let path = api_path(&["blog", self.blog.as_str(), "posts", &self.id])?;
         self.client.get(&path).await
     }
 
@@ -2520,7 +2539,7 @@ impl BlogPost {
     /// # }
     /// ```
     pub async fn delete(self) -> CrabResult<crate::handlers::posts::DeleteResponse> {
-        let path = format!("blog/{}/post/delete", self.blog.as_str());
+        let path = api_path(&["blog", self.blog.as_str(), "post", "delete"])?;
         self.client
             .post(&path, &serde_json::json!({ "id": self.id }))
             .await
@@ -2576,7 +2595,7 @@ impl BlogPost {
     /// # }
     /// ```
     pub async fn mute(self) -> CrabResult<crate::handlers::posts::MuteResponse> {
-        let path = format!("blog/{}/posts/{}/mute", self.blog.as_str(), self.id);
+        let path = api_path(&["blog", self.blog.as_str(), "posts", &self.id, "mute"])?;
         self.client.post(&path, &serde_json::json!({})).await
     }
 
@@ -2602,7 +2621,7 @@ impl BlogPost {
     /// # }
     /// ```
     pub async fn mute_for(self, seconds: u64) -> CrabResult<crate::handlers::posts::MuteResponse> {
-        let path = format!("blog/{}/posts/{}/mute", self.blog.as_str(), self.id);
+        let path = api_path(&["blog", self.blog.as_str(), "posts", &self.id, "mute"])?;
         self.client
             .post(
                 &path,
@@ -2628,7 +2647,7 @@ impl BlogPost {
     /// # }
     /// ```
     pub async fn unmute(self) -> CrabResult<crate::handlers::posts::MuteResponse> {
-        let path = format!("blog/{}/posts/{}/mute", self.blog.as_str(), self.id);
+        let path = api_path(&["blog", self.blog.as_str(), "posts", &self.id, "mute"])?;
         self.client.delete(&path).await
     }
 }

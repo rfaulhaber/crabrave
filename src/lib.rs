@@ -85,6 +85,7 @@ pub mod media;
 pub mod models;
 pub mod npf;
 pub mod oauth;
+mod path;
 mod response;
 
 pub use error::{ApiErrorDetail, CrabError, CrabResult};

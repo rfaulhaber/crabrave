@@ -1,5 +1,6 @@
 //! Likes are their own module as likes can be retrieved relative to a blog or a user. They return the same information.
 
+use crate::path::api_path;
 use crate::{BlogIdentifier, CrabError, CrabResult, Crabrave};
 use serde::{Deserialize, Serialize};
 
@@ -107,7 +108,7 @@ impl LikesBuilder {
         match self.blog {
             Some(id) => {
                 self.client
-                    .get_with_query(format!("blog/{}/likes", id).as_str(), &self.query)
+                    .get_with_query(&api_path(&["blog", id.as_str(), "likes"])?, &self.query)
                     .await
             }
             None => self.client.get_with_query("user/likes", &self.query).await,

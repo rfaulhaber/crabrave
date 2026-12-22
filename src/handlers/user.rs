@@ -1,5 +1,6 @@
 //! User-related API endpoints
 
+use crate::path::api_path;
 use crate::{
     BlogIdentifier, CrabResult, Crabrave, EmptyResponse, User,
     handlers::{following::FollowingBuilder, likes::LikesBuilder},
@@ -401,8 +402,7 @@ impl Users {
     /// ```
     pub async fn remove_filtered_tag(&self, tag: impl Into<String>) -> CrabResult<EmptyResponse> {
         let tag: String = tag.into();
-        let encoded_tag = urlencoding::encode(&tag);
-        let path = format!("user/filtered_tags/{}", encoded_tag);
+        let path = api_path(&["user", "filtered_tags", &tag])?;
         self.client.delete(&path).await
     }
 
