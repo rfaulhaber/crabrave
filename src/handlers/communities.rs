@@ -6,7 +6,9 @@
 //! Communities is a beta feature; Tumblr documents that these endpoints may
 //! change in backwards-incompatible ways until the feature is fully released.
 
+use crate::models::{Link, Links};
 use crate::npf::MediaObject;
+use crate::page::NextPage;
 use crate::path::api_path;
 use crate::{Blog, BlogIdentifier, CrabError, CrabResult, Crabrave, EmptyResponse};
 use serde::{Deserialize, Serialize};
@@ -1241,39 +1243,7 @@ pub struct TimelineResponse {
     pub posts: Vec<crate::handlers::blog::Post>,
     /// Pagination links; `next` carries the cursor for the following page
     #[serde(rename = "_links", default, skip_serializing_if = "Option::is_none")]
-    pub links: Option<TimelineLinks>,
-}
-
-/// Pagination links for a community timeline
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct TimelineLinks {
-    /// Link to fetch the next page
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub next: Option<TimelineNextLink>,
-}
-
-/// Next page link for a community timeline
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct TimelineNextLink {
-    /// Path (with query string) of the next page
-    pub href: String,
-    /// HTTP method for the next request
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub method: Option<String>,
-    /// Query parameters for the next page
-    #[serde(default)]
-    pub query_params: TimelineNextQueryParams,
-}
-
-/// Query parameters embedded in a timeline next-page link
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct TimelineNextQueryParams {
-    /// Opaque pagination cursor, passed to [`TimelineBuilder::cursor`]
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cursor: Option<String>,
+    pub links: Option<Links>,
 }
 
 /// Response from the members endpoint
@@ -1328,67 +1298,7 @@ pub struct InvitationsResponse {
     pub invitations: Vec<Invitation>,
     /// Pagination links, present when more than one page of invitations exists
     #[serde(rename = "_links", default, skip_serializing_if = "Option::is_none")]
-    pub links: Option<InvitationLinks>,
-}
-
-/// Pagination links for the invitations endpoint
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct InvitationLinks {
-    /// Link to fetch the next page of invitations
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub next: Option<InvitationNextLink>,
-}
-
-/// Next page link for the invitations endpoint
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct InvitationNextLink {
-    /// Path (with query string) of the next page
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub href: Option<String>,
-    /// HTTP method for the next request
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub method: Option<String>,
-    /// Query parameters for the next page
-    #[serde(default)]
-    pub query_params: InvitationNextQueryParams,
-}
-
-/// Query parameters embedded in an invitations next-page link
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct InvitationNextQueryParams {
-    /// Timestamp boundary for the next page, passed to
-    /// [`InvitationsBuilder::before`]
-    ///
-    /// Kept as a string: sibling `_links` on other endpoints quote their
-    /// timestamps, and this endpoint's shape is admin-gated so it could not
-    /// be confirmed live. Numbers are coerced.
-    #[serde(
-        default,
-        deserialize_with = "deserialize_opt_timestamp_as_string",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub before: Option<String>,
-}
-
-/// Deserializes an optional timestamp leniently, accepting either a quoted
-/// string or a bare number and normalizing to a string.
-fn deserialize_opt_timestamp_as_string<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let value = serde_json::Value::deserialize(deserializer)?;
-    match value {
-        serde_json::Value::String(s) => Ok(Some(s)),
-        serde_json::Value::Number(n) => Ok(Some(n.to_string())),
-        serde_json::Value::Null => Ok(None),
-        other => Err(serde::de::Error::custom(format!(
-            "expected string or number timestamp, got {}",
-            crate::kind_of(&other),
-        ))),
-    }
+    pub links: Option<Links>,
 }
 
 /// A pending community invitation
@@ -1511,13 +1421,13 @@ struct TimelineQuery {
 
 /// Builder for querying a community timeline
 ///
-/// Pagination is cursor-based: the response's `links.next.query_params.cursor`
-/// value is fed back via [`cursor`](Self::cursor) to fetch the next page.
-/// (The endpoint silently ignores `limit`/`offset`-style parameters.)
+/// Pages are followed with [`next_page`](Self::next_page). The endpoint silently
+/// ignores `limit`/`offset`-style parameters.
 pub struct TimelineBuilder {
     client: Crabrave,
     handle: String,
     query: TimelineQuery,
+    next: NextPage,
 }
 
 impl TimelineBuilder {
@@ -1526,6 +1436,7 @@ impl TimelineBuilder {
             client,
             handle,
             query: TimelineQuery::default(),
+            next: NextPage::default(),
         }
     }
 
@@ -1535,10 +1446,23 @@ impl TimelineBuilder {
         self
     }
 
-    /// Sets the pagination cursor, taken from a previous response's
-    /// `links.next.query_params.cursor`
+    /// Sets the pagination cursor
+    ///
+    /// [`next_page`](Self::next_page) sets it from a response's link.
     pub fn cursor(mut self, cursor: impl Into<String>) -> Self {
         self.query.cursor = Some(cursor.into());
+        self
+    }
+
+    /// Continues from a previous response, given its `links.next`
+    ///
+    /// Call it on a builder set up like the one for the first page. The link
+    /// replaces any position already set, such as an offset, and keeps the
+    /// filters. [`send`](Self::send) returns [`CrabError::InvalidParameter`]
+    /// if the link has no query parameters.
+    pub fn next_page(mut self, link: &Link) -> Self {
+        self.query.cursor = None;
+        self.next = NextPage::from(link);
         self
     }
 
@@ -1557,7 +1481,8 @@ impl TimelineBuilder {
         // API; without it, elements arrive in legacy (non-blocks) format.
         self.query.npf = Some(true);
         let path = api_path(&["communities", &self.handle, "timeline"])?;
-        let envelope: TimelineEnvelope = self.client.get_with_query(&path, &self.query).await?;
+        let envelope: TimelineEnvelope =
+            self.client.get_page(&path, &self.query, self.next).await?;
         Ok(envelope.timeline)
     }
 }
@@ -1649,6 +1574,7 @@ pub struct InvitationsBuilder {
     client: Crabrave,
     handle: String,
     query: InvitationsQuery,
+    next: NextPage,
 }
 
 impl InvitationsBuilder {
@@ -1657,13 +1583,25 @@ impl InvitationsBuilder {
             client,
             handle,
             query: InvitationsQuery::default(),
+            next: NextPage::default(),
         }
     }
 
-    /// Returns invitations sent before this timestamp, taken from a previous
-    /// response's `links.next.query_params.before`
+    /// Returns invitations sent before this timestamp (Unix time)
     pub fn before(mut self, timestamp: i64) -> Self {
         self.query.before = Some(timestamp);
+        self
+    }
+
+    /// Continues from a previous response, given its `links.next`
+    ///
+    /// Call it on a builder set up like the one for the first page. The link
+    /// replaces any position already set, such as an offset, and keeps the
+    /// filters. [`send`](Self::send) returns [`CrabError::InvalidParameter`]
+    /// if the link has no query parameters.
+    pub fn next_page(mut self, link: &Link) -> Self {
+        self.query.before = None;
+        self.next = NextPage::from(link);
         self
     }
 
@@ -1678,7 +1616,7 @@ impl InvitationsBuilder {
     /// - API returns an error
     pub async fn send(self) -> CrabResult<InvitationsResponse> {
         let path = api_path(&["communities", &self.handle, "invitations"])?;
-        self.client.get_with_query(&path, &self.query).await
+        self.client.get_page(&path, &self.query, self.next).await
     }
 }
 
@@ -2000,19 +1938,6 @@ mod tests {
         let timeline = envelope.timeline;
         assert!(timeline.posts.is_empty());
         let next = timeline.links.unwrap().next.unwrap();
-        assert_eq!(next.query_params.cursor.as_deref(), Some("abc"));
-    }
-
-    #[test]
-    fn test_invitation_next_query_params_lenient_before() {
-        let quoted: InvitationNextQueryParams =
-            serde_json::from_str(r#"{"before": "1234"}"#).unwrap();
-        assert_eq!(quoted.before.as_deref(), Some("1234"));
-
-        let bare: InvitationNextQueryParams = serde_json::from_str(r#"{"before": 1234}"#).unwrap();
-        assert_eq!(bare.before.as_deref(), Some("1234"));
-
-        let absent: InvitationNextQueryParams = serde_json::from_str("{}").unwrap();
-        assert!(absent.before.is_none());
+        assert_eq!(next.query_params.unwrap()["cursor"], "abc");
     }
 }

@@ -343,38 +343,45 @@ pub struct Link {
 }
 
 impl Link {
-    /// Flattens `query_params` into string pairs suitable for feeding back
-    /// into a request's query string
+    /// The link's query parameters as string pairs
     ///
-    /// Only scalar (string, number, bool) values are kept; nested objects
-    /// or arrays are skipped since a query string has no way to represent
-    /// them.
+    /// Read from `query_params`, or from `href` when that is missing or empty.
+    /// Only scalar values (strings, numbers, booleans) are kept, because a
+    /// query string has no standard form for nested ones.
     pub fn query_pairs(&self) -> Vec<(String, String)> {
-        let Some(serde_json::Value::Object(params)) = &self.query_params else {
-            return Vec::new();
-        };
-        params
-            .iter()
-            .filter_map(|(key, value)| {
-                let value = match value {
-                    serde_json::Value::String(s) => s.clone(),
-                    serde_json::Value::Number(n) => n.to_string(),
-                    serde_json::Value::Bool(b) => b.to_string(),
-                    _ => return None,
-                };
-                Some((key.clone(), value))
-            })
+        match &self.query_params {
+            Some(serde_json::Value::Object(params)) if !params.is_empty() => params
+                .iter()
+                .filter_map(|(key, value)| {
+                    let value = match value {
+                        serde_json::Value::String(s) => s.clone(),
+                        serde_json::Value::Number(n) => n.to_string(),
+                        serde_json::Value::Bool(b) => b.to_string(),
+                        _ => return None,
+                    };
+                    Some((key.clone(), value))
+                })
+                .collect(),
+            _ => self.href_query_pairs(),
+        }
+    }
+
+    fn href_query_pairs(&self) -> Vec<(String, String)> {
+        let href = self.href.as_deref().unwrap_or_default();
+        let without_fragment = href.split('#').next().unwrap_or_default();
+        let query = without_fragment
+            .split_once('?')
+            .map_or("", |(_, query)| query);
+        url::form_urlencoded::parse(query.as_bytes())
+            .into_owned()
             .collect()
     }
 }
 
 /// Wire pagination cursors for list responses (Tumblr's `_links`)
 ///
-/// This is the generic shape: a `next` and/or `prev` link. Some endpoints
-/// (notes, community timeline/invitations) return more tightly-typed links
-/// with their own bespoke models elsewhere in the crate — those take
-/// precedence over this one where they exist. `Links` covers everything
-/// else.
+/// Pass `next` to the `next_page` method of the builder that made the request
+/// to fetch the following page.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct Links {
