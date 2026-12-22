@@ -165,7 +165,7 @@ crab.blogs("staff").posts()
 crab.blogs("staff").avatar(Some(128)).await?
 
 // Followers and following
-crab.blogs("staff").followers(Some(20), None).await?
+crab.blogs("staff").followers().limit(20).send().await?
 crab.blogs("staff").following().limit(10).send().await?
 
 // Likes
@@ -400,13 +400,9 @@ All complex queries use type-safe builders:
 - `url`: URL parsing
 - `oauth2`: OAuth2 flow implementation
 
-**Other:**
-- `anyhow`: Error handling utilities
-
 **Dev Dependencies:**
 - `wiremock`: HTTP mocking for tests
 - `tokio`: Async runtime for tests (not used in library)
-- `dirs`: Directory utilities for tests
 
 ## Implementation Status
 
