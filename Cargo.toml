@@ -40,6 +40,9 @@ wiremock = "0.6"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 proptest = "1.9"
 
+[lints.rust]
+unnameable_types = "deny"
+
 [lints.clippy]
 await_holding_invalid_type = "deny"
 await_holding_lock = "deny"

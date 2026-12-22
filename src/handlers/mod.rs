@@ -1,10 +1,9 @@
 //! API modules for different endpoint categories
 
-mod following;
-mod likes;
-
 pub mod blog;
 pub mod communities;
+pub mod following;
+pub mod likes;
 pub mod posts;
 pub mod tagged;
 pub mod user;

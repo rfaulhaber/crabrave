@@ -350,7 +350,7 @@ change in backwards-incompatible ways. The read-only endpoints (info,
 timeline, members) were verified against live captures on 2026-07-30; the
 admin/mutating endpoints follow the published docs.
 
-**Internal Handlers:**
+**Shared Handlers:**
 - `following.rs` - Following/followers operations used by both Blogs and Users APIs
 - `likes.rs` - Likes operations used by both Blogs and Users APIs
 
