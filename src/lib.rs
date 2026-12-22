@@ -440,6 +440,26 @@ impl Crabrave {
 
         let bytes = response.bytes().await?;
 
+        // An error can arrive as an image, an HTML page or a JSON envelope, so
+        // the status has to be settled before the content type means anything.
+        if !(200..300).contains(&status) {
+            let message = if content_type.starts_with("image/") {
+                format!("unexpected {content_type} response body")
+            } else {
+                match response::parse_response_bytes_with_status::<serde_json::Value>(
+                    &bytes, status,
+                ) {
+                    Err(err) => return Err(err),
+                    Ok(_) => "unexpected success envelope".to_string(),
+                }
+            };
+            return Err(CrabError::Api {
+                status,
+                message,
+                errors: Vec::new(),
+            });
+        }
+
         // The endpoint 302-redirects to the blog's stored avatar file, so the
         // final content type reflects whatever image format that blog uses
         // (PNG, JPEG, GIF, ...) rather than always being PNG.
