@@ -425,11 +425,23 @@ impl Communities {
     /// # Ok(())
     /// # }
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CrabError::InvalidParameter`] for [`MemberRole::Unknown`],
+    /// which stands for a role this crate does not recognize and cannot be
+    /// assigned.
     pub async fn change_role(
         &self,
         blog: impl Into<BlogIdentifier>,
         role: MemberRole,
     ) -> CrabResult<EmptyResponse> {
+        if role == MemberRole::Unknown {
+            return Err(CrabError::InvalidParameter(
+                "MemberRole::Unknown cannot be assigned".to_string(),
+            ));
+        }
+
         let blog_id: BlogIdentifier = blog.into();
         let path = format!("communities/{}/members/{}", self.handle, blog_id.as_str());
         self.client.put(&path, &ChangeRoleRequest { role }).await
@@ -675,12 +687,12 @@ impl Communities {
 
     /// Checks the invitation status for a blog
     ///
-    /// Returns `None` if there is no pending invitation for the blog (the API
-    /// responds 404 in that case), or `Some` with the sender otherwise.
+    /// Only works for blogs that belong to the authenticated user. To see the
+    /// invitations sent to other blogs, use [`invitations`](Self::invitations).
     ///
     /// # Arguments
     ///
-    /// * `blog` - The blog identifier to check
+    /// * `blog` - Identifier of one of the user's own blogs
     ///
     /// # Example
     ///
@@ -693,31 +705,29 @@ impl Communities {
     /// #     .access_token("token")
     /// #     .build()?;
     /// let status = crab.communities("rust-community")
-    ///     .invitation_status("friend-blog")
+    ///     .invitation_status("my-blog")
     ///     .await?;
-    /// if let Some(status) = status {
-    ///     println!("invited by {}", status.sender.name);
-    /// } else {
-    ///     println!("no pending invitation");
-    /// }
+    /// println!("invited by {}", status.sender.name);
     /// # Ok(())
     /// # }
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CrabError::Api`] with status 404 if the blog has no pending
+    /// invitation. A mistyped community handle can produce the same status, so
+    /// a 404 alone does not prove that there is no invitation.
     pub async fn invitation_status(
         &self,
         blog: impl Into<BlogIdentifier>,
-    ) -> CrabResult<Option<InvitationStatus>> {
+    ) -> CrabResult<InvitationStatus> {
         let blog_id: BlogIdentifier = blog.into();
         let path = format!(
             "communities/{}/invitations/{}",
             self.handle,
             blog_id.as_str()
         );
-        match self.client.get(&path).await {
-            Ok(status) => Ok(Some(status)),
-            Err(CrabError::Api { status: 404, .. }) => Ok(None),
-            Err(err) => Err(err),
-        }
+        self.client.get(&path).await
     }
 
     /// Regenerates the community invite URL

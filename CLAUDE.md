@@ -331,7 +331,7 @@ crab.communities("rust-community").invite("friend-blog").await?
 crab.communities("rust-community").invite_with_message("friend-blog", "Would love to have you here!").await?
 crab.communities("rust-community").cancel_invitation("friend-blog").await?
 crab.communities("rust-community").cancel_invitation_do_not_invite("friend-blog").await?
-crab.communities("rust-community").invitation_status("friend-blog").await?
+crab.communities("rust-community").invitation_status("my-blog").await?  // own blogs only; 404 is an error
 crab.communities("rust-community").regenerate_invite_url().await?  // response has invite_link
 
 // Reactions on posts
