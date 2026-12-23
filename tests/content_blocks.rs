@@ -4,11 +4,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use crabrave::npf::{
-    AppAttribution, AskAttribution, AskLayout, Attribution, AttributionBlog, AttributionPost,
-    AudioBlock, BlogAttribution, BlogReference, ContentBlock, DisplayBlock, DisplayMode,
-    DisplayModeType, FormatType, ImageBlock, InlineFormat, LayoutBlock, LinkBlock, MediaObject,
-    PaywallBlock, PaywallSubtype, PollAnswer, PollBlock, PostAttribution, RowsLayout, TextBlock,
-    TextSubtype, VideoBlock,
+    AppAttribution, AskLayout, Attribution, AttributionBlog, AttributionPost, AudioBlock,
+    BlogAttribution, BlogReference, ContentBlock, DisplayBlock, DisplayMode, DisplayModeType,
+    FormatType, ImageBlock, InlineFormat, LayoutBlock, LinkBlock, MediaObject, PaywallBlock,
+    PaywallSubtype, PollAnswer, PollBlock, PostAttribution, RowsLayout, TextBlock, TextSubtype,
+    VideoBlock,
 };
 use serde_json::{Value, json};
 
@@ -202,11 +202,11 @@ fn layouts() {
     );
 
     let ask: LayoutBlock = AskLayout::new(vec![0])
-        .attribution(AskAttribution::new("anonymous"))
+        .attribution(BlogAttribution::new(AttributionBlog::default()))
         .into();
     assert_eq!(
         wire(ask),
-        json!({ "type": "ask", "blocks": [0], "attribution": { "type": "anonymous" } })
+        json!({ "type": "ask", "blocks": [0], "attribution": { "type": "blog", "blog": {} } })
     );
 }
 

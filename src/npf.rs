@@ -8,6 +8,7 @@
 use crate::models::PostId;
 use crate::text_enum::text_enum;
 use serde::{Deserialize, Deserializer, Serialize};
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 /// A content block in the NPF format
@@ -114,20 +115,21 @@ pub struct ImageBlock {
         deserialize_with = "deserialize_attribution"
     )]
     pub attribution: Option<Attribution>,
-    /// Extracted colors from the image, keyed `c0`, `c1`, … `c9`, with
-    /// 3- or 6-character RGB hex strings as values.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub colors: Option<std::collections::HashMap<String, String>>,
+    /// Dominant colors of the image, keyed `c0` to `c9`, as hex strings
+    /// without a `#`
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        default,
+        deserialize_with = "crate::empty_object_as_none"
+    )]
+    pub colors: Option<BTreeMap<String, String>>,
     /// Identifier for the GIF search result this image came from.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub feedback_token: Option<String>,
-    /// Poster/thumbnail media object for the image.
+    /// Still image to show in place of a GIF
     ///
-    /// The NPF spec's property table lists this as a single Media Object
-    /// sibling of `media`, but its worked example instead nests a
-    /// `poster` inside a `media[i]` entry; this models the table shape
-    /// and tolerates the API sending either a single object or an array
-    /// on the wire, the same as [`VideoBlock::media`].
+    /// Tumblr's specification lists it here, but its example has it on each
+    /// size instead; see [`MediaObject::poster`].
     #[serde(
         skip_serializing_if = "Option::is_none",
         default,
@@ -158,7 +160,11 @@ pub struct LinkBlock {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     /// Optional poster/thumbnail images
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        default,
+        deserialize_with = "deserialize_media_objects"
+    )]
     pub poster: Option<Vec<MediaObject>>,
     /// Content author, auto-populated from OpenGraph data when the block
     /// is created with only a `url`.
@@ -207,7 +213,11 @@ pub struct AudioBlock {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub embed_url: Option<String>,
     /// Optional poster/thumbnail images
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        default,
+        deserialize_with = "deserialize_media_objects"
+    )]
     pub poster: Option<Vec<MediaObject>>,
     /// Optional attribution for the audio source
     #[serde(
@@ -252,7 +262,11 @@ pub struct VideoBlock {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub embed_url: Option<String>,
     /// Optional poster/thumbnail images
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        default,
+        deserialize_with = "deserialize_media_objects"
+    )]
     pub poster: Option<Vec<MediaObject>>,
     /// Optional attribution for the video source
     #[serde(
@@ -265,8 +279,12 @@ pub struct VideoBlock {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub can_autoplay_on_cellular: Option<bool>,
     /// Video duration in milliseconds
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub duration: Option<f64>,
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        default,
+        deserialize_with = "deserialize_whole_number"
+    )]
+    pub duration: Option<u64>,
     /// Optional metadata from the provider
     #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<VideoMetadata>,
@@ -417,30 +435,21 @@ pub struct MediaObject {
     /// Whether the media has original dimensions available
     #[serde(skip_serializing_if = "Option::is_none")]
     pub has_original_dimensions: Option<bool>,
-    /// Extracted colors from the image (c0, c1, c2, c3, c4 as hex strings)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub colors: Option<MediaColors>,
-}
-
-/// Extracted color palette from an image
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct MediaColors {
-    /// Primary color (hex without #)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub c0: Option<String>,
-    /// Secondary color (hex without #)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub c1: Option<String>,
-    /// Tertiary color (hex without #)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub c2: Option<String>,
-    /// Quaternary color (hex without #)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub c3: Option<String>,
-    /// Quinary color (hex without #)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub c4: Option<String>,
+    /// Dominant colors of the image, keyed `c0` to `c9`, as hex strings
+    /// without a `#`
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        default,
+        deserialize_with = "crate::empty_object_as_none"
+    )]
+    pub colors: Option<BTreeMap<String, String>>,
+    /// Still image to show in place of a GIF of this size
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        default,
+        deserialize_with = "deserialize_media_object_lenient"
+    )]
+    pub poster: Option<Box<MediaObject>>,
 }
 
 /// EXIF metadata from an image
@@ -722,6 +731,7 @@ pub enum LayoutBlock {
 
 /// Arranges blocks in rows
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(from = "RawRowsLayout")]
 #[non_exhaustive]
 pub struct RowsLayout {
     /// Display configuration
@@ -734,15 +744,44 @@ pub struct RowsLayout {
     pub truncate_after: Option<i64>,
 }
 
+/// The forms in which Tumblr's specification shows a rows layout.
+#[derive(Deserialize)]
+struct RawRowsLayout {
+    #[serde(default)]
+    display: Vec<DisplayBlock>,
+    /// Block indices of each row, used by an example in place of `display`
+    #[serde(default)]
+    rows: Vec<Vec<usize>>,
+    truncate_after: Option<i64>,
+}
+
+impl From<RawRowsLayout> for RowsLayout {
+    fn from(raw: RawRowsLayout) -> Self {
+        let display = if raw.display.is_empty() {
+            raw.rows.into_iter().map(DisplayBlock::new).collect()
+        } else {
+            raw.display
+        };
+        Self {
+            display,
+            truncate_after: raw.truncate_after,
+        }
+    }
+}
+
 /// Marks the blocks that form the question of an ask
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct AskLayout {
     /// Content block indices that form the ask
     pub blocks: Vec<usize>,
-    /// Attribution for who sent the ask
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub attribution: Option<AskAttribution>,
+    /// The blog that asked, or `None` if the ask is anonymous
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        default,
+        deserialize_with = "deserialize_attribution"
+    )]
+    pub attribution: Option<Attribution>,
 }
 
 /// Condensed layout, deprecated in favor of [`RowsLayout::truncate_after`]
@@ -787,21 +826,6 @@ text_enum! {
         /// Tumblr lets only some creators post these.
         Carousel = "carousel",
     }
-}
-
-/// Attribution for ask layouts
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct AskAttribution {
-    /// Type of attribution (blog or anonymous)
-    #[serde(rename = "type")]
-    pub attribution_type: String,
-    /// URL of the asking blog (for blog attribution)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub url: Option<String>,
-    /// Blog information
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub blog: Option<AttributionBlog>,
 }
 
 impl ContentBlock {
@@ -1292,21 +1316,11 @@ impl AskLayout {
         }
     }
 
-    /// Sets who asked
+    /// Sets the blog that asked
     #[must_use]
-    pub fn attribution(mut self, attribution: AskAttribution) -> Self {
-        self.attribution = Some(attribution);
+    pub fn attribution(mut self, attribution: impl Into<Attribution>) -> Self {
+        self.attribution = Some(attribution.into());
         self
-    }
-}
-
-impl AskAttribution {
-    /// Creates an attribution of type `"blog"` or `"anonymous"`
-    pub fn new(attribution_type: impl Into<String>) -> Self {
-        Self {
-            attribution_type: attribution_type.into(),
-            ..Self::default()
-        }
     }
 }
 
@@ -1526,29 +1540,54 @@ where
     }
 }
 
-/// Deserializes a video block's `media` field, which the NPF spec defines as a
-/// single `MediaObject` but which the API sometimes returns as an array instead.
+/// Deserializes media objects that Tumblr sends as a list or as a single object.
+fn deserialize_media_objects<'de, D>(deserializer: D) -> Result<Option<Vec<MediaObject>>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value: Option<serde_json::Value> = Option::deserialize(deserializer)?;
+    let media = match value {
+        None => return Ok(None),
+        Some(list @ serde_json::Value::Array(_)) => serde_json::from_value(list),
+        Some(object) => serde_json::from_value(object).map(|media| vec![media]),
+    };
+    media.map(Some).map_err(serde::de::Error::custom)
+}
+
+/// Deserializes a single media object that Tumblr sometimes sends in a list.
 ///
-/// Accepts either shape; an array's first element is used and an empty array
-/// deserializes to `None`.
+/// Only the first object of a list is kept.
 fn deserialize_media_object_lenient<'de, D>(
     deserializer: D,
 ) -> Result<Option<Box<MediaObject>>, D::Error>
 where
     D: Deserializer<'de>,
 {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum MediaOneOrMany {
-        One(Box<MediaObject>),
-        Many(Vec<MediaObject>),
-    }
+    let media = deserialize_media_objects(deserializer)?;
+    Ok(media.and_then(|media| media.into_iter().next().map(Box::new)))
+}
 
-    let value: Option<MediaOneOrMany> = Option::deserialize(deserializer)?;
-    Ok(value.and_then(|v| match v {
-        MediaOneOrMany::One(obj) => Some(obj),
-        MediaOneOrMany::Many(vec) => vec.into_iter().next().map(Box::new),
-    }))
+/// Deserializes a whole number, dropping any fraction.
+///
+/// The specification calls these fields integers, but Tumblr sends fractions
+/// in other fields that it documents that way.
+fn deserialize_whole_number<'de, D>(deserializer: D) -> Result<Option<u64>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let Some(number) = Option::<serde_json::Number>::deserialize(deserializer)? else {
+        return Ok(None);
+    };
+    number
+        .as_u64()
+        .or_else(|| {
+            let float = number.as_f64().filter(|float| *float >= 0.0)?;
+            Some(float as u64)
+        })
+        .map(Some)
+        .ok_or_else(|| {
+            serde::de::Error::custom(format!("expected a non-negative number, got {number}"))
+        })
 }
 
 /// Deserializes a metadata field's `id` value as a string.
