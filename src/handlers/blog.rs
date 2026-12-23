@@ -672,6 +672,33 @@ impl Blogs {
         BlogPost::new(self.client.clone(), self.identifier.clone(), id.into())
     }
 
+    /// Edits a post, keeping everything that you don't change
+    ///
+    /// Tumblr replaces the whole post on every edit, so this sends all of
+    /// `post` back with your changes. That needs a complete post, such as one
+    /// from [`post(id).get()`](Self::post). Lists can leave parts out, and then
+    /// [`send`](crate::handlers::posts::EditPostBuilder::send) returns
+    /// [`CrabError::InvalidParameter`] without changing the post.
+    ///
+    /// # Example
+    ///
+    /// ```no_run
+    /// # use crabrave::Crabrave;
+    /// # async fn example(crab: Crabrave) -> Result<(), crabrave::CrabError> {
+    /// let blog = crab.blogs("my-blog");
+    /// let post = blog.post("123456").get().await?;
+    /// blog.edit_from(&post).tags(["rust", "art"]).send().await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn edit_from(&self, post: &Post) -> crate::handlers::posts::EditPostBuilder {
+        crate::handlers::posts::EditPostBuilder::from_post(
+            self.client.clone(),
+            self.identifier.clone(),
+            post,
+        )
+    }
+
     /// Creates a new post on this blog
     ///
     /// Returns a builder for creating a post using NPF (Neue Post Format).
@@ -2340,6 +2367,9 @@ pub struct Post {
     /// Whether to display the blog's avatar
     #[serde(skip_serializing_if = "Option::is_none")]
     pub display_avatar: Option<bool>,
+    /// URL of the content's source, if the post credits one
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_url: Option<String>,
     /// Reblog interactability setting
     #[serde(default)]
     pub interactability_reblog: String,
@@ -2676,35 +2706,36 @@ impl BlogPost {
             .await
     }
 
-    /// Edits this post
+    /// Replaces this post
     ///
-    /// Returns a builder for editing the post using NPF (Neue Post Format).
+    /// Returns a builder that starts empty. Tumblr resets everything that you
+    /// don't set: the tags are removed, and the post is **published**, even if
+    /// it was a draft. To change part of a post, use
+    /// [`Blogs::edit_from`](crate::Blogs::edit_from).
     ///
     /// # Example
     ///
     /// ```no_run
     /// # use crabrave::Crabrave;
-    /// # use crabrave::npf::ContentBlock;
-    /// # async fn example() -> Result<(), crabrave::CrabError> {
-    /// # let crab = Crabrave::builder()
-    /// #     .consumer_key("key")
-    /// #     .consumer_secret("secret")
-    /// #     .access_token("token")
-    /// #     .build()?;
-    /// let edited = crab.blogs("my-blog")
+    /// use crabrave::handlers::blog::PostState;
+    /// use crabrave::npf::ContentBlock;
+    ///
+    /// # async fn example(crab: Crabrave) -> Result<(), crabrave::CrabError> {
+    /// crab.blogs("my-blog")
     ///     .post("123456")
-    ///     .edit()
-    ///     .content(vec![
-    ///         ContentBlock::heading("Updated Title"),
-    ///         ContentBlock::text("Updated content!"),
+    ///     .replace()
+    ///     .content([
+    ///         ContentBlock::heading("New title"),
+    ///         ContentBlock::text("New content!"),
     ///     ])
-    ///     .tags(vec!["updated"])
+    ///     .tags(["new"])
+    ///     .state(PostState::Draft)
     ///     .send()
     ///     .await?;
     /// # Ok(())
     /// # }
     /// ```
-    pub fn edit(self) -> crate::handlers::posts::EditPostBuilder {
+    pub fn replace(self) -> crate::handlers::posts::EditPostBuilder {
         crate::handlers::posts::EditPostBuilder::new(self.client, self.blog, self.id)
     }
 

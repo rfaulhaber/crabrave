@@ -5,7 +5,8 @@
 //!
 //! - `crab.blogs("blog").post("id").get()` - Fetch a post
 //! - `crab.blogs("blog").post("id").delete()` - Delete a post
-//! - `crab.blogs("blog").post("id").edit()` - Edit a post
+//! - `crab.blogs("blog").edit_from(&post)` - Edit a post
+//! - `crab.blogs("blog").post("id").replace()` - Replace a post
 //! - `crab.blogs("blog").create_post()` - Create a new post
 //! - `crab.blogs("blog").reblog(parent_uuid, id, key)` - Reblog a post
 //!
@@ -38,7 +39,7 @@
 //! ```
 
 use super::comma_list;
-use crate::handlers::blog::PostState;
+use crate::handlers::blog::{Post, PostState, PostType};
 use crate::models::PostId;
 use crate::path::api_path;
 use crate::{
@@ -110,13 +111,61 @@ struct PostBody {
     publish_on: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     date: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    interactability_reblog: Option<String>,
     #[serde(flatten)]
     reblog: Option<ReblogParent>,
+    /// Whether `layout` was copied from a post, and so refers to its content.
+    #[serde(skip)]
+    layout_is_copied: bool,
     #[serde(skip)]
     uploads: MediaUploads,
 }
 
 impl PostBody {
+    /// Copies everything that an edit would otherwise reset.
+    ///
+    /// # Errors
+    ///
+    /// Returns what is missing if `post` doesn't have all of it.
+    fn copy_of(post: &Post) -> Result<Self, &'static str> {
+        if post.post_type != PostType::Blocks {
+            return Err("it is in the legacy format, which has no content blocks");
+        }
+        if post.state.is_none() {
+            return Err("it has no state");
+        }
+        if post.queued_state.as_deref() == Some("scheduled") && post.publish_on.is_none() {
+            return Err("it is scheduled but has no publish_on");
+        }
+        let reblog = match (&post.parent_tumblelog_uuid, &post.parent_post_id) {
+            (Some(uuid), Some(id)) => Some(ReblogParent {
+                parent_tumblelog_uuid: uuid.clone(),
+                parent_post_id: id.clone(),
+                reblog_key: post.reblog_key.clone(),
+            }),
+            (None, None) if post.trail.is_empty() => None,
+            _ => return Err("it is a reblog but doesn't name its parent"),
+        };
+        let not_empty = |text: &String| !text.is_empty();
+
+        Ok(Self {
+            content: Some(post.content.clone()),
+            layout: Some(post.layout.clone()),
+            tags: Some(post.tags.clone()),
+            state: post.state.clone(),
+            slug: post.slug.clone().filter(not_empty),
+            publish_on: post.publish_on.clone(),
+            source_url: post.source_url.clone().filter(not_empty),
+            interactability_reblog: Some(post.interactability_reblog.clone()).filter(not_empty),
+            reblog,
+            layout_is_copied: true,
+            ..Self::default()
+        })
+    }
+
     fn push(&mut self, block: ContentBlock) {
         self.content.get_or_insert_with(Vec::new).push(block);
     }
@@ -168,6 +217,9 @@ macro_rules! post_setters {
             /// Sets the content blocks, replacing any that were already added
             pub fn content(mut self, content: impl IntoIterator<Item = ContentBlock>) -> Self {
                 self.body.content = Some(content.into_iter().collect());
+                if self.body.layout_is_copied {
+                    self.body.layout = None;
+                }
                 self
             }
 
@@ -180,6 +232,7 @@ macro_rules! post_setters {
             /// Sets the layout for the content blocks
             pub fn layout(mut self, layout: impl IntoIterator<Item = LayoutBlock>) -> Self {
                 self.body.layout = Some(layout.into_iter().collect());
+                self.body.layout_is_copied = false;
                 self
             }
 
@@ -271,8 +324,8 @@ post_setters!(CreatePostBuilder);
 post_setters!(
     EditPostBuilder,
     ///
-    /// If you're editing a scheduled post, resend its existing `publish_on`
-    /// value here. Leaving it out drops the schedule.
+    /// Leaving it out of a [`replace`](crate::handlers::blog::BlogPost::replace)
+    /// drops the schedule.
 );
 post_setters!(ReblogBuilder);
 
@@ -348,39 +401,17 @@ impl CreatePostBuilder {
     }
 }
 
-/// Builder for editing an existing post using NPF format
+/// Builder for editing an existing post
 ///
-/// This builder allows you to modify any field of an existing post using
-/// Tumblr's Neue Post Format (NPF) with content blocks.
-///
-/// # Example
-///
-/// ```no_run
-/// # use crabrave::Crabrave;
-/// # use crabrave::npf::ContentBlock;
-/// # async fn example() -> Result<(), crabrave::CrabError> {
-/// # let crab = Crabrave::builder()
-/// #     .consumer_key("key")
-/// #     .consumer_secret("secret")
-/// #     .access_token("token")
-/// #     .build()?;
-/// let edited = crab.blogs("my-blog")
-///     .post("123456")
-///     .edit()
-///     .content(vec![
-///         ContentBlock::heading("Updated Title"),
-///         ContentBlock::text("Updated content with NPF!"),
-///     ])
-///     .tags(["updated", "npf"])
-///     .send()
-///     .await?;
-/// # Ok(())
-/// # }
-/// ```
+/// Made by [`Blogs::edit_from`](crate::Blogs::edit_from), which starts with
+/// the post as it is, or by
+/// [`replace`](crate::handlers::blog::BlogPost::replace), which starts empty.
 pub struct EditPostBuilder {
     client: Crabrave,
     blog: BlogIdentifier,
     id: PostId,
+    /// Why the post that this was made from can't be edited.
+    missing: Option<&'static str>,
     body: PostBody,
 }
 
@@ -390,8 +421,18 @@ impl EditPostBuilder {
             client,
             blog,
             id,
+            missing: None,
             body: PostBody::default(),
         }
+    }
+
+    pub(crate) fn from_post(client: Crabrave, blog: BlogIdentifier, post: &Post) -> Self {
+        let mut builder = Self::new(client, blog, post.id.clone());
+        match PostBody::copy_of(post) {
+            Ok(body) => builder.body = body,
+            Err(missing) => builder.missing = Some(missing),
+        }
+        builder
     }
 
     /// Adds a video to upload, and a block that plays it
@@ -406,6 +447,7 @@ impl EditPostBuilder {
     /// # Errors
     ///
     /// Returns an error if:
+    /// - The post given to [`Blogs::edit_from`](crate::Blogs::edit_from) isn't complete
     /// - Authentication is invalid
     /// - The post doesn't exist
     /// - A tag contains a comma
@@ -413,6 +455,13 @@ impl EditPostBuilder {
     /// - Network request fails
     /// - API returns an error
     pub async fn send(self) -> CrabResult<EditPostResponse> {
+        if let Some(missing) = self.missing {
+            return Err(CrabError::InvalidParameter(format!(
+                "post {} can't be edited as given, because {missing}; get it with post(id).get()",
+                self.id
+            )));
+        }
+
         let path = api_path(&["blog", self.blog.as_str(), "posts", self.id.as_str()])?;
         let (json, uploads) = self.body.into_request()?;
         if uploads.is_empty() {
@@ -428,6 +477,8 @@ impl EditPostBuilder {
 #[non_exhaustive]
 pub struct EditPostResponse {
     /// ID of the edited post, when the API returns it
+    ///
+    /// Tumblr gives a draft a new ID when an edit publishes it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<PostId>,
 }

@@ -84,7 +84,7 @@ async fn a_new_post_sends_every_option() {
 #[tokio::test]
 async fn an_edit_sends_every_option() {
     let (server, client) = setup().await;
-    with_every_option!(client.blogs("example").post("5").edit());
+    with_every_option!(client.blogs("example").post("5").replace());
     let request = only_request(&server).await;
     assert_eq!(request.method.as_str(), "PUT");
     assert_eq!(request.url.path(), "/blog/example/posts/5");
@@ -110,7 +110,7 @@ async fn unset_options_are_not_sent() {
     let (server, client) = setup().await;
     let blog = client.blogs("example");
     blog.create_post().send().await.unwrap();
-    blog.post("5").edit().send().await.unwrap();
+    blog.post("5").replace().send().await.unwrap();
     blog.reblog("t:parent", "123", "key").send().await.unwrap();
 
     let sent: Vec<Value> = server
@@ -139,7 +139,7 @@ async fn only_an_edit_sends_an_empty_tag_list() {
     let (server, client) = setup().await;
     let blog = client.blogs("example");
     let none: [&str; 0] = [];
-    blog.post("5").edit().tags(none).send().await.unwrap();
+    blog.post("5").replace().tags(none).send().await.unwrap();
     blog.create_post().tags(none).send().await.unwrap();
     blog.reblog("t:parent", "123", "key")
         .tags(none)
@@ -192,7 +192,12 @@ async fn a_tag_with_a_comma_is_rejected() {
     let tags = ["fine", "salt, pepper"];
     let errors = [
         blog.create_post().tags(tags).send().await.unwrap_err(),
-        blog.post("5").edit().tags(tags).send().await.unwrap_err(),
+        blog.post("5")
+            .replace()
+            .tags(tags)
+            .send()
+            .await
+            .unwrap_err(),
         blog.reblog("t:parent", "123", "key")
             .tags(tags)
             .send()

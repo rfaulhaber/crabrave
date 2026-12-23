@@ -175,7 +175,12 @@ async fn the_state_of_a_queued_post_can_be_sent_back() {
     let (server, crab) = server().await;
     let state = post.state.unwrap();
     let blog = crab.blogs("b");
-    let _ = blog.post(&post.id).edit().state(state.clone()).send().await;
+    let _ = blog
+        .post(&post.id)
+        .replace()
+        .state(state.clone())
+        .send()
+        .await;
     let _ = blog.create_post().state(state.clone()).send().await;
     let _ = blog.reblog("t:u", "1", "k").state(state).send().await;
 

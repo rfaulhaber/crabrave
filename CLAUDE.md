@@ -224,8 +224,7 @@ crab.blogs("my-blog")
     .await?
 
 // Schedule a post (publish_on requires `PostState::Queue`; ISO 8601) or
-// backdate one with date(). When editing a scheduled post, resend its
-// publish_on or the schedule is silently dropped.
+// backdate one with date().
 crab.blogs("my-blog")
     .create_post()
     .add_block(ContentBlock::text("Later!"))
@@ -243,11 +242,18 @@ crab.blogs("my-blog")
     .send()
     .await?
 
-// Edit a post
+// Edit a post. Tumblr replaces the whole post on every edit (verified live
+// 2026-12-23), so edit_from sends all of it back with the changes. It needs a
+// complete post, such as one from post(id).get().
+let post = crab.blogs("my-blog").post("123456").get().await?;
+crab.blogs("my-blog").edit_from(&post).tags(["rust"]).send().await?;
+
+// Replace a post. Leaving out the state publishes it, even if it was a draft.
 crab.blogs("my-blog")
     .post("123456")
-    .edit()
+    .replace()
     .add_block(ContentBlock::text("Updated content"))
+    .state(PostState::Draft)
     .send()
     .await?
 
