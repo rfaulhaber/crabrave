@@ -155,13 +155,30 @@ use crabrave::{CrabError, Crabrave};
 async fn print_blog_name(crab: &Crabrave) {
     match crab.blogs("nonexistent").info().await {
         Ok(info) => println!("{}", info.blog.name),
-        Err(CrabError::Api { status, message, .. }) => {
-            println!("API error {}: {}", status, message);
-        }
         Err(CrabError::RateLimit { retry_after, .. }) => {
             println!("Rate limited, retry after {:?}s", retry_after);
         }
+        Err(e) if e.status() == Some(404) => println!("No such blog"),
+        Err(CrabError::Api { status, message, .. }) => {
+            println!("API error {}: {}", status, message);
+        }
         Err(e) => println!("Error: {}", e),
+    }
+}
+```
+
+When refreshing an access token, `CrabError::OAuth` means that Tumblr rejected the request, and its code is `invalid_grant` if the user has to log in again. A lost connection or an outage is a different error, so you can try again later:
+
+```rust,no_run
+use crabrave::{CrabError, oauth::OAuth2Config};
+
+async fn refresh(config: &OAuth2Config, refresh_token: &str) {
+    match config.refresh_access_token(refresh_token).await {
+        Ok(token) => println!("Token expires in {:?}s", token.expires_in),
+        Err(CrabError::OAuth { error, .. }) if error == "invalid_grant" => {
+            println!("Please log in again");
+        }
+        Err(e) => println!("Could not refresh, try again later: {}", e),
     }
 }
 ```

@@ -269,12 +269,15 @@ impl Users {
         &self,
         post_id: impl Into<PostId>,
         reblog_key: impl Into<String>,
-    ) -> CrabResult<EmptyResponse> {
+    ) -> CrabResult<()> {
         let body = LikeRequest {
             id: post_id.into(),
             reblog_key: reblog_key.into(),
         };
-        self.client.post_json("user/like", &body).await
+        self.client
+            .post_json("user/like", &body)
+            .await
+            .map(EmptyResponse::discard)
     }
 
     /// Unlikes a post
@@ -310,12 +313,15 @@ impl Users {
         &self,
         post_id: impl Into<PostId>,
         reblog_key: impl Into<String>,
-    ) -> CrabResult<EmptyResponse> {
+    ) -> CrabResult<()> {
         let body = LikeRequest {
             id: post_id.into(),
             reblog_key: reblog_key.into(),
         };
-        self.client.post_json("user/unlike", &body).await
+        self.client
+            .post_json("user/unlike", &body)
+            .await
+            .map(EmptyResponse::discard)
     }
 
     /// Gets the user's filtered tags
@@ -375,11 +381,14 @@ impl Users {
     pub async fn add_filtered_tags(
         &self,
         tags: impl IntoIterator<Item = impl Into<String>>,
-    ) -> CrabResult<EmptyResponse> {
+    ) -> CrabResult<()> {
         let body = FilteredTagsRequest {
             filtered_tags: tags.into_iter().map(Into::into).collect(),
         };
-        self.client.post_json("user/filtered_tags", &body).await
+        self.client
+            .post_json("user/filtered_tags", &body)
+            .await
+            .map(EmptyResponse::discard)
     }
 
     /// Removes a tag from the user's filtered tags list
@@ -403,10 +412,13 @@ impl Users {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn remove_filtered_tag(&self, tag: impl Into<String>) -> CrabResult<EmptyResponse> {
+    pub async fn remove_filtered_tag(&self, tag: impl Into<String>) -> CrabResult<()> {
         let tag: String = tag.into();
         let path = api_path(&["user", "filtered_tags", &tag])?;
-        self.client.delete_path(&path).await
+        self.client
+            .delete_path(&path)
+            .await
+            .map(EmptyResponse::discard)
     }
 
     /// Gets the user's filtered content strings
@@ -470,11 +482,14 @@ impl Users {
     pub async fn add_filtered_content(
         &self,
         content: impl IntoIterator<Item = impl Into<String>>,
-    ) -> CrabResult<EmptyResponse> {
+    ) -> CrabResult<()> {
         let body = FilteredContentRequest {
             filtered_content: content.into_iter().map(Into::into).collect(),
         };
-        self.client.post_json("user/filtered_content", &body).await
+        self.client
+            .post_json("user/filtered_content", &body)
+            .await
+            .map(EmptyResponse::discard)
     }
 
     /// Removes a content string from the user's filtered content list
@@ -498,10 +513,7 @@ impl Users {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn remove_filtered_content(
-        &self,
-        content: impl Into<String>,
-    ) -> CrabResult<EmptyResponse> {
+    pub async fn remove_filtered_content(&self, content: impl Into<String>) -> CrabResult<()> {
         let content: String = content.into();
         self.client
             .delete_with_query(
@@ -509,6 +521,7 @@ impl Users {
                 &serde_json::json!({ "filtered_content": content }),
             )
             .await
+            .map(EmptyResponse::discard)
     }
 
     /// Gets the list of communities the authenticated user has joined

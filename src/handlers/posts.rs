@@ -41,7 +41,6 @@ use crate::models::PostId;
 use crate::path::api_path;
 use crate::{
     BlogIdentifier, CrabResult, Crabrave,
-    handlers::blog::Post,
     media::{MediaSource, MediaUploads},
     npf::{AudioBlock, ContentBlock, ImageBlock, LayoutBlock, MediaObject, VideoBlock},
 };
@@ -52,14 +51,6 @@ fn upload_object(identifier: &str, source: &MediaSource) -> MediaObject {
     let mut media = MediaObject::upload(identifier);
     media.media_type = source.mime_type().map(str::to_owned);
     media
-}
-
-/// Response from getting a single post
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct PostResponse {
-    /// The requested post
-    pub post: Post,
 }
 
 /// Response from deleting a post
