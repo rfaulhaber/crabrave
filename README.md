@@ -16,7 +16,7 @@ An ergonomic Rust client for the Tumblr API, inspired by [Octocrab](https://gith
 
 ```toml
 [dependencies]
-crabrave = "2.0.0"
+crabrave = "3.0.0"
 ```
 
 ## Quick Start
