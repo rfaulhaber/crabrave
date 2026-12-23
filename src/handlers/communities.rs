@@ -1,7 +1,7 @@
 //! Communities API endpoints
 //!
 //! Provides access to Tumblr community features including membership management,
-//! timelines, invitations, moderation, and reactions.
+//! timelines, invitations, and reactions.
 //!
 //! Communities is a beta feature; Tumblr documents that these endpoints may
 //! change in backwards-incompatible ways until the feature is fully released.
@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 /// API for community-related operations
 ///
 /// Provides access to community timelines, membership management, invitations,
-/// moderation, and reactions.
+/// and reactions.
 ///
 /// # Example
 ///
@@ -317,94 +317,40 @@ impl Communities {
         MembersBuilder::new(self.client.clone(), self.handle.clone())
     }
 
-    /// Removes a member from the community
+    /// Returns a builder that removes a member from the community
     ///
     /// Requires moderator or admin privileges.
-    ///
-    /// # Arguments
-    ///
-    /// * `blog` - The blog identifier of the member to remove
-    /// * `reason` - Why the member is being removed
     ///
     /// # Example
     ///
     /// ```no_run
     /// # use crabrave::Crabrave;
     /// # use crabrave::handlers::communities::RemovalReason;
-    /// # async fn example() -> Result<(), crabrave::CrabError> {
-    /// # let crab = Crabrave::builder()
-    /// #     .consumer_key("key")
-    /// #     .consumer_secret("secret")
-    /// #     .access_token("token")
-    /// #     .build()?;
+    /// # async fn example(crab: Crabrave) -> Result<(), crabrave::CrabError> {
     /// crab.communities("rust-community")
     ///     .remove_member("problematic-blog", RemovalReason::Spam)
+    ///     .note("Posted the same link ten times")
+    ///     .ban(true)
+    ///     .send()
     ///     .await?;
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn remove_member(
+    pub fn remove_member(
         &self,
         blog: impl Into<BlogIdentifier>,
         reason: RemovalReason,
-    ) -> CrabResult<()> {
-        self.remove_member_with_ban(blog, reason, None).await
-    }
-
-    /// Removes a member from the community and bans them from rejoining
-    ///
-    /// Requires moderator or admin privileges.
-    ///
-    /// # Arguments
-    ///
-    /// * `blog` - The blog identifier of the member to remove
-    /// * `reason` - Why the member is being removed
-    ///
-    /// # Example
-    ///
-    /// ```no_run
-    /// # use crabrave::Crabrave;
-    /// # use crabrave::handlers::communities::RemovalReason;
-    /// # async fn example() -> Result<(), crabrave::CrabError> {
-    /// # let crab = Crabrave::builder()
-    /// #     .consumer_key("key")
-    /// #     .consumer_secret("secret")
-    /// #     .access_token("token")
-    /// #     .build()?;
-    /// crab.communities("rust-community")
-    ///     .ban_member("problematic-blog", RemovalReason::Spam)
-    ///     .await?;
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub async fn ban_member(
-        &self,
-        blog: impl Into<BlogIdentifier>,
-        reason: RemovalReason,
-    ) -> CrabResult<()> {
-        self.remove_member_with_ban(blog, reason, Some(true)).await
-    }
-
-    async fn remove_member_with_ban(
-        &self,
-        blog: impl Into<BlogIdentifier>,
-        reason: RemovalReason,
-        ban_user: Option<bool>,
-    ) -> CrabResult<()> {
-        let blog_id: BlogIdentifier = blog.into();
-        let path = api_path(&["communities", &self.handle, "members", blog_id.as_str()])?;
-        let (reason, note) = reason.into_wire();
-        self.client
-            .delete_with_body(
-                &path,
-                &RemoveMemberRequest {
-                    reason,
-                    note,
-                    ban_user,
-                },
-            )
-            .await
-            .map(EmptyResponse::discard)
+    ) -> RemoveMemberBuilder {
+        RemoveMemberBuilder {
+            client: self.client.clone(),
+            handle: self.handle.clone(),
+            blog: blog.into(),
+            body: RemoveMemberRequest {
+                reason,
+                note: None,
+                ban_user: None,
+            },
+        }
     }
 
     /// Changes a member's role in the community
@@ -861,135 +807,6 @@ impl Communities {
             .await
             .map(EmptyResponse::discard)
     }
-
-    /// Views a moderated post
-    ///
-    /// Requires moderator or admin privileges.
-    ///
-    /// **Unverified endpoint:** the moderation endpoints appear nowhere in
-    /// Tumblr's published API documentation, and their request/response
-    /// shapes could not be confirmed against the live API.
-    ///
-    /// # Arguments
-    ///
-    /// * `post_id` - The ID of the moderated post
-    ///
-    /// # Example
-    ///
-    /// ```no_run
-    /// # use crabrave::Crabrave;
-    /// # async fn example() -> Result<(), crabrave::CrabError> {
-    /// # let crab = Crabrave::builder()
-    /// #     .consumer_key("key")
-    /// #     .consumer_secret("secret")
-    /// #     .access_token("token")
-    /// #     .build()?;
-    /// let post = crab.communities("rust-community")
-    ///     .moderated_post("123456789")
-    ///     .await?;
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub async fn moderated_post(
-        &self,
-        post_id: impl Into<PostId>,
-    ) -> CrabResult<ModeratedPostResponse> {
-        let post_id: PostId = post_id.into();
-        let path = api_path(&[
-            "communities",
-            &self.handle,
-            "moderation",
-            "posts",
-            post_id.as_str(),
-        ])?;
-        self.client.get_path(&path).await
-    }
-
-    /// Moderates (removes) a post from the community
-    ///
-    /// Requires moderator or admin privileges.
-    ///
-    /// **Unverified endpoint:** the moderation endpoints appear nowhere in
-    /// Tumblr's published API documentation, and their request/response
-    /// shapes could not be confirmed against the live API.
-    ///
-    /// # Arguments
-    ///
-    /// * `post_id` - The ID of the post to moderate
-    ///
-    /// # Example
-    ///
-    /// ```no_run
-    /// # use crabrave::Crabrave;
-    /// # async fn example() -> Result<(), crabrave::CrabError> {
-    /// # let crab = Crabrave::builder()
-    /// #     .consumer_key("key")
-    /// #     .consumer_secret("secret")
-    /// #     .access_token("token")
-    /// #     .build()?;
-    /// crab.communities("rust-community")
-    ///     .moderate_post("123456789")
-    ///     .await?;
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub async fn moderate_post(&self, post_id: impl Into<PostId>) -> CrabResult<()> {
-        let post_id: PostId = post_id.into();
-        let path = api_path(&[
-            "communities",
-            &self.handle,
-            "moderation",
-            "posts",
-            post_id.as_str(),
-        ])?;
-        self.client
-            .delete_path(&path)
-            .await
-            .map(EmptyResponse::discard)
-    }
-
-    /// Restores a moderated post to the community
-    ///
-    /// Requires moderator or admin privileges.
-    ///
-    /// **Unverified endpoint:** the moderation endpoints appear nowhere in
-    /// Tumblr's published API documentation, and their request/response
-    /// shapes could not be confirmed against the live API.
-    ///
-    /// # Arguments
-    ///
-    /// * `post_id` - The ID of the post to restore
-    ///
-    /// # Example
-    ///
-    /// ```no_run
-    /// # use crabrave::Crabrave;
-    /// # async fn example() -> Result<(), crabrave::CrabError> {
-    /// # let crab = Crabrave::builder()
-    /// #     .consumer_key("key")
-    /// #     .consumer_secret("secret")
-    /// #     .access_token("token")
-    /// #     .build()?;
-    /// crab.communities("rust-community")
-    ///     .restore_post("123456789")
-    ///     .await?;
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub async fn restore_post(&self, post_id: impl Into<PostId>) -> CrabResult<()> {
-        let post_id: PostId = post_id.into();
-        let path = api_path(&[
-            "communities",
-            &self.handle,
-            "moderation",
-            "posts",
-            post_id.as_str(),
-        ])?;
-        self.client
-            .put_json(&path, &serde_json::json!({}))
-            .await
-            .map(EmptyResponse::discard)
-    }
 }
 
 // ============================================================================
@@ -1026,7 +843,7 @@ struct InviteRequest {
 
 #[derive(Debug, Clone, Serialize)]
 struct RemoveMemberRequest {
-    reason: &'static str,
+    reason: RemovalReason,
     #[serde(skip_serializing_if = "Option::is_none")]
     note: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1240,39 +1057,73 @@ impl Reaction {
 }
 
 /// Reason for removing a member from a community
-///
-/// Required by the moderation endpoint; the `Other` variant carries the
-/// mandatory note the API requires when no other reason fits.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum RemovalReason {
-    /// Wire value: `community_guidelines`
+    /// The member broke the community's guidelines
     CommunityGuidelines,
-    /// Wire value: `off_topic`
+    /// The member's content is off topic
     OffTopic,
-    /// Wire value: `spam`
+    /// The member's content is spam
     Spam,
-    /// Wire value: `inappropriate_behavior`
+    /// The member behaved inappropriately in the community
     InappropriateBehavior,
-    /// Wire value: `tumblr_guidelines`
+    /// The member broke Tumblr's guidelines
     TumblrGuidelines,
-    /// Wire value: `other`, with a required explanatory note
-    Other {
-        /// Explanation for the removal, required by the API when reason is `other`
-        note: String,
-    },
+    /// Another reason, given in [`RemoveMemberBuilder::note`]
+    Other,
 }
 
-impl RemovalReason {
-    fn into_wire(self) -> (&'static str, Option<String>) {
-        match self {
-            Self::CommunityGuidelines => ("community_guidelines", None),
-            Self::OffTopic => ("off_topic", None),
-            Self::Spam => ("spam", None),
-            Self::InappropriateBehavior => ("inappropriate_behavior", None),
-            Self::TumblrGuidelines => ("tumblr_guidelines", None),
-            Self::Other { note } => ("other", Some(note)),
+/// Builder for removing a member from a community
+///
+/// Made by [`Communities::remove_member`].
+pub struct RemoveMemberBuilder {
+    client: Crabrave,
+    handle: String,
+    blog: BlogIdentifier,
+    body: RemoveMemberRequest,
+}
+
+impl RemoveMemberBuilder {
+    /// Explains why the member is being removed, in at most 1,000 characters
+    ///
+    /// Required for [`RemovalReason::Other`].
+    pub fn note(mut self, note: impl Into<String>) -> Self {
+        self.body.note = Some(note.into());
+        self
+    }
+
+    /// Sets whether to ban the member permanently from rejoining
+    pub fn ban(mut self, ban: bool) -> Self {
+        self.body.ban_user = Some(ban);
+        self
+    }
+
+    /// Sends the request to remove the member
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CrabError::InvalidParameter`] if the reason is
+    /// [`RemovalReason::Other`] and there is no note, or an error if the
+    /// request fails.
+    pub async fn send(self) -> CrabResult<()> {
+        let has_note = self
+            .body
+            .note
+            .as_ref()
+            .is_some_and(|note| !note.trim().is_empty());
+        if self.body.reason == RemovalReason::Other && !has_note {
+            return Err(CrabError::InvalidParameter(
+                "RemovalReason::Other needs a note".to_string(),
+            ));
         }
+
+        let path = api_path(&["communities", &self.handle, "members", self.blog.as_str()])?;
+        self.client
+            .delete_with_body(&path, &self.body)
+            .await
+            .map(EmptyResponse::discard)
     }
 }
 
@@ -1407,32 +1258,6 @@ pub struct InvitationStatus {
 pub struct InviteLinkResponse {
     /// The new invite link
     pub invite_link: String,
-}
-
-/// Response from viewing a moderated post
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct ModeratedPostResponse {
-    /// The moderated post
-    pub post: crate::handlers::blog::Post,
-    /// Moderation information
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub moderation: Option<ModerationInfo>,
-}
-
-/// Information about post moderation
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct ModerationInfo {
-    /// Who moderated the post
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub moderated_by: Option<Blog>,
-    /// When the post was moderated
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub moderated_at: Option<i64>,
-    /// Reason for moderation
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
 }
 
 // ============================================================================

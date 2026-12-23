@@ -124,11 +124,8 @@ async fn an_id_from_a_post_can_be_passed_to_every_method() {
         .add_reaction(&post.id, Reaction::slug(":heart:"))
         .await;
     let _ = community.remove_reaction(&post.id, "1").await;
-    let _ = community.moderated_post(&post.id).await;
-    let _ = community.moderate_post(&post.id).await;
-    let _ = community.restore_post(post.id).await;
 
-    assert_eq!(server.received_requests().await.unwrap().len(), 15);
+    assert_eq!(server.received_requests().await.unwrap().len(), 12);
 }
 
 #[tokio::test]

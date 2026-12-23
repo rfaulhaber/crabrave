@@ -315,7 +315,12 @@ crab.communities("rust-community")
     .await?
 
 // Member management (moderator/admin)
-crab.communities("rust-community").remove_member("bad-blog", RemovalReason::Spam).await?
+crab.communities("rust-community")
+    .remove_member("bad-blog", RemovalReason::Spam)
+    .note("Third warning")
+    .ban(true)
+    .send()
+    .await?
 crab.communities("rust-community").change_role("trusted-blog", MemberRole::Moderator).await?
 
 // Mute/unmute notifications
@@ -335,12 +340,6 @@ crab.communities("rust-community").regenerate_invite_url().await?  // response h
 // Reactions on posts
 crab.communities("rust-community").add_reaction("123456", Reaction::slug(":heart:")).await?
 crab.communities("rust-community").remove_reaction("123456", "heart").await?
-
-// Moderation (moderator/admin) — NOTE: these endpoints appear nowhere in
-// Tumblr's published API docs and could not be verified against the live API
-crab.communities("rust-community").moderated_post("123456").await?
-crab.communities("rust-community").moderate_post("123456").await?
-crab.communities("rust-community").restore_post("123456").await?
 ```
 
 Communities is a beta feature; Tumblr documents that these endpoints may
@@ -375,6 +374,7 @@ All complex queries use type-safe builders:
 - `TimelineBuilder` - Community timeline (type selection, cursor pagination)
 - `MembersBuilder` - Community members (page-number pagination, role filter)
 - `InvitationsBuilder` - Pending community invitations (before-timestamp pagination)
+- `RemoveMemberBuilder` - Community member removal with a note and a ban (moderator)
 - `EditCommunityBuilder` - Community settings editing (admin)
 - `BlocksBuilder` - Blocked blogs
 - `CreatePostBuilder` - NPF post creation with media uploads
@@ -420,7 +420,7 @@ The three post builders share `PostBody` and get their common setters from `post
 - Users API (info, dashboard, likes, following, like/unlike, filtered tags, filtered content, joined communities)
 - Posts API (get, create, edit, delete, reblog, mute) with NPF and media upload support
 - Tagged API (search by tag)
-- Communities API (info, timeline, join/leave, members, member management, mute/unmute, invitations, reactions, moderation)
+- Communities API (info, timeline, join/leave, members, member management, mute/unmute, invitations, reactions)
 
 🚧 **Potential Future Work:**
 - Additional NPF content block types

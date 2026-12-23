@@ -191,4 +191,4 @@ async fn refresh(config: &OAuth2Config, refresh_token: &str) {
 | Users | info, dashboard, likes, following, follow/unfollow, like/unlike, filtered tags, filtered content |
 | Posts | get, create, edit, delete, reblog, mute |
 | Tagged | search posts by tag |
-| Communities | info, timeline, join/leave, members, invitations, moderation, reactions |
+| Communities | info, timeline, join/leave, members, invitations, reactions |
