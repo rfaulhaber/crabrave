@@ -2438,7 +2438,7 @@ async fn test_edit_post_npf() {
     let result = client
         .blogs(TEST_BLOG_NAME)
         .post("123456")
-        .edit()
+        .replace()
         .content(vec![
             crabrave::npf::ContentBlock::heading("Updated Title"),
             crabrave::npf::ContentBlock::text("Updated body content"),
@@ -2474,7 +2474,7 @@ async fn test_edit_post_npf_with_state() {
     let result = client
         .blogs(TEST_BLOG_NAME)
         .post("789012")
-        .edit()
+        .replace()
         .add_block(crabrave::npf::ContentBlock::text("Moving to draft"))
         .state(PostState::Draft)
         .send()
@@ -2505,7 +2505,7 @@ async fn test_edit_post_npf_not_found() {
     let result = client
         .blogs(TEST_BLOG_NAME)
         .post("nonexistent")
-        .edit()
+        .replace()
         .content(vec![crabrave::npf::ContentBlock::text("Test")])
         .send()
         .await;

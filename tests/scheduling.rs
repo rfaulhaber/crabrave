@@ -167,7 +167,7 @@ async fn test_edit_post_resends_publish_on_to_keep_schedule() {
     let result = client
         .blogs(TEST_BLOG_NAME)
         .post("123456")
-        .edit()
+        .replace()
         .content(vec![ContentBlock::text("Still queued, just edited")])
         .publish_on("2026-09-01T09:30:00Z")
         .send()
@@ -202,7 +202,7 @@ async fn test_edit_post_sends_date_for_backdating() {
     let result = client
         .blogs(TEST_BLOG_NAME)
         .post("654321")
-        .edit()
+        .replace()
         .content(vec![ContentBlock::text("Re-backdated")])
         .date("2019-05-05T00:00:00Z")
         .send()
@@ -236,7 +236,7 @@ async fn test_edit_post_omits_publish_on_and_date_when_unset() {
     let result = client
         .blogs(TEST_BLOG_NAME)
         .post("999000")
-        .edit()
+        .replace()
         .content(vec![ContentBlock::text("No schedule here")])
         .send()
         .await;
