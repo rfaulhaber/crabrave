@@ -372,70 +372,6 @@ pub struct User {
     pub blogs: Vec<Blog>,
 }
 
-/// Pagination wrapper for API responses
-///
-/// A generic container for paginated results with optional total count and
-/// next-page link. This type is provided for callers who want to build their
-/// own pagination utilities; Tumblr's API does not return data shaped exactly
-/// like this on any single endpoint.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct Page<T> {
-    /// Items in the current page
-    pub items: Vec<T>,
-    /// Total number of items (if available)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub total: Option<u64>,
-    /// Link to the next page (if available)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub next: Option<String>,
-}
-
-impl<T> Page<T> {
-    /// Creates a new page with the given items
-    pub fn new(items: Vec<T>) -> Self {
-        Self {
-            items,
-            total: None,
-            next: None,
-        }
-    }
-
-    /// Creates a new page with items and total count
-    pub fn with_total(items: Vec<T>, total: u64) -> Self {
-        Self {
-            items,
-            total: Some(total),
-            next: None,
-        }
-    }
-
-    /// Checks if there are more pages available
-    pub fn has_next(&self) -> bool {
-        self.next.is_some()
-    }
-
-    /// Returns the number of items in the current page
-    pub fn len(&self) -> usize {
-        self.items.len()
-    }
-
-    /// Checks if the page is empty
-    pub fn is_empty(&self) -> bool {
-        self.items.is_empty()
-    }
-}
-
-impl<T> Default for Page<T> {
-    fn default() -> Self {
-        Self {
-            items: Vec::new(),
-            total: None,
-            next: None,
-        }
-    }
-}
-
 /// A single entry in a Tumblr `_links` map
 ///
 /// Per Tumblr's API docs, a link's `type` is either "action" (typically a
@@ -570,37 +506,6 @@ mod tests {
     fn test_blog_identifier_display() {
         let id = BlogIdentifier::Name("staff".to_string());
         assert_eq!(format!("{}", id), "staff");
-    }
-
-    #[test]
-    fn test_page_creation() {
-        let page = Page::new(vec![1, 2, 3]);
-        assert_eq!(page.len(), 3);
-        assert!(!page.has_next());
-    }
-
-    #[test]
-    fn test_page_with_total() {
-        let page = Page::with_total(vec![1, 2, 3], 100);
-        assert_eq!(page.total, Some(100));
-    }
-
-    #[test]
-    fn test_page_has_next() {
-        let mut page = Page::new(vec![1, 2, 3]);
-        assert!(!page.has_next());
-
-        page.next = Some("next_url".to_string());
-        assert!(page.has_next());
-    }
-
-    #[test]
-    fn test_page_is_empty() {
-        let empty_page: Page<i32> = Page::default();
-        assert!(empty_page.is_empty());
-
-        let page = Page::new(vec![1]);
-        assert!(!page.is_empty());
     }
 
     #[test]

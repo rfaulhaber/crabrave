@@ -4,7 +4,8 @@
 //! with Tumblr's API.
 
 use crate::http::HttpSettings;
-use crate::{CrabError, CrabResult, OAUTH_AUTHORIZE_URL, OAUTH_TOKEN_URL};
+use crate::response::parse_response_bytes_with_status;
+use crate::{CrabError, CrabResult, Crabrave, EmptyResponse, OAUTH_AUTHORIZE_URL, OAUTH_TOKEN_URL};
 use oauth2::basic::{BasicClient, BasicErrorResponse};
 use oauth2::{
     AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, EndpointNotSet, EndpointSet,
@@ -51,7 +52,7 @@ impl OAuth2Config {
     ///
     /// # Errors
     ///
-    /// Returns `CrabError::Auth` if the redirect URI is not a valid URL.
+    /// Returns [`CrabError::InvalidParameter`] if the redirect URI is not a valid URL.
     ///
     /// # Example
     ///
@@ -75,7 +76,7 @@ impl OAuth2Config {
         let redirect_uri = redirect_uri.into();
         // Validate redirect URI eagerly so callers get a clear error at construction time
         let redirect_uri = RedirectUrl::new(redirect_uri.clone())
-            .map_err(|e| CrabError::Auth(format!("Invalid redirect URI: {e}")))?;
+            .map_err(|e| CrabError::InvalidParameter(format!("invalid redirect URI: {e}")))?;
         Ok(Self {
             client_id: client_id.into(),
             client_secret: client_secret.into(),
@@ -213,6 +214,10 @@ impl OAuth2Config {
     /// # Ok(())
     /// # }
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CrabError::OAuth`] if Tumblr rejects the code.
     pub async fn exchange_code(&self, code: impl Into<String>) -> CrabResult<OAuth2Token> {
         let http_client = self.http_client()?;
         let token_result = self
@@ -220,7 +225,7 @@ impl OAuth2Config {
             .exchange_code(AuthorizationCode::new(code.into()))
             .request_async(&|request| send_token_request(http_client.clone(), request))
             .await
-            .map_err(|e| token_error("Token exchange", e))?;
+            .map_err(token_error)?;
 
         Ok(OAuth2Token {
             access_token: token_result.access_token().secret().clone(),
@@ -254,6 +259,11 @@ impl OAuth2Config {
     /// # Ok(())
     /// # }
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CrabError::OAuth`] if Tumblr rejects the refresh token. The
+    /// error code is `invalid_grant` if the token has expired or was revoked.
     pub async fn refresh_access_token(
         &self,
         refresh_token: impl Into<String>,
@@ -264,7 +274,7 @@ impl OAuth2Config {
             .exchange_refresh_token(&oauth2::RefreshToken::new(refresh_token.into()))
             .request_async(&|request| send_token_request(http_client.clone(), request))
             .await
-            .map_err(|e| token_error("Token refresh", e))?;
+            .map_err(token_error)?;
 
         Ok(OAuth2Token {
             access_token: token_result.access_token().secret().clone(),
@@ -287,9 +297,17 @@ async fn send_token_request(
         .await
         .map_err(CrabError::http)?;
 
+    Crabrave::check_rate_limit(&response)?;
+
     let status = response.status();
     let headers = response.headers().clone();
     let body = response.bytes().await.map_err(CrabError::http)?.to_vec();
+
+    // `oauth2` drops the status of an error that isn't in OAuth's format, such
+    // as a gateway's error page.
+    if !status.is_success() && serde_json::from_slice::<BasicErrorResponse>(&body).is_err() {
+        parse_response_bytes_with_status::<EmptyResponse>(&body, status.as_u16())?;
+    }
 
     let mut token_response = HttpResponse::new(body);
     *token_response.status_mut() = status;
@@ -299,10 +317,16 @@ async fn send_token_request(
 
 /// Converts a failed token request, keeping transport failures as they are so that
 /// callers can tell them from a rejected grant.
-fn token_error(action: &str, error: RequestTokenError<CrabError, BasicErrorResponse>) -> CrabError {
+fn token_error(error: RequestTokenError<CrabError, BasicErrorResponse>) -> CrabError {
     match error {
         RequestTokenError::Request(error) => error,
-        error => CrabError::Auth(format!("{action} failed: {error}")),
+        RequestTokenError::ServerResponse(response) => CrabError::OAuth {
+            error: response.error().as_ref().to_string(),
+            description: response.error_description().cloned(),
+        },
+        // The parse error's source is left out because it can quote the body,
+        // which may hold a token.
+        error => CrabError::InvalidResponse(format!("token request: {error}")),
     }
 }
 
@@ -364,8 +388,8 @@ pub fn parse_callback(callback_url: &str) -> CrabResult<HashMap<String, String>>
         .collect();
 
     if params.is_empty() {
-        return Err(CrabError::Auth(
-            "No parameters found in callback URL".to_string(),
+        return Err(CrabError::InvalidParameter(
+            "the callback URL has no query parameters".to_string(),
         ));
     }
 
@@ -450,6 +474,96 @@ mod tests {
             response.error_description().map(String::as_str),
             Some("Code has expired")
         );
+    }
+
+    async fn failed_refresh(response: ResponseTemplate) -> CrabError {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(response)
+            .mount(&server)
+            .await;
+
+        let config = test_config();
+        let http_client = config.http_client().unwrap();
+        config
+            .basic_client()
+            .set_token_uri(TokenUrl::new(server.uri()).unwrap())
+            .exchange_refresh_token(&oauth2::RefreshToken::new("stale".to_string()))
+            .request_async(&|request| send_token_request(http_client.clone(), request))
+            .await
+            .map_err(token_error)
+            .unwrap_err()
+    }
+
+    #[tokio::test]
+    async fn test_rejected_token_request_keeps_the_oauth_code() {
+        let body = serde_json::json!({
+            "error": "invalid_grant",
+            "error_description": "Refresh token has expired",
+        });
+        let error = failed_refresh(ResponseTemplate::new(400).set_body_json(body)).await;
+
+        assert_eq!(
+            error.to_string(),
+            "OAuth error: invalid_grant: Refresh token has expired"
+        );
+        let CrabError::OAuth {
+            error, description, ..
+        } = error
+        else {
+            panic!("expected an OAuth error, got {error:?}");
+        };
+        assert_eq!(error, "invalid_grant");
+        assert_eq!(description.as_deref(), Some("Refresh token has expired"));
+
+        let body = serde_json::json!({ "error": "invalid_client" });
+        let error = failed_refresh(ResponseTemplate::new(401).set_body_json(body)).await;
+        assert_eq!(error.to_string(), "OAuth error: invalid_client");
+    }
+
+    #[tokio::test]
+    async fn test_outage_is_not_a_rejected_token_request() {
+        let error =
+            failed_refresh(ResponseTemplate::new(502).set_body_string("<html>Bad Gateway")).await;
+        let CrabError::Api {
+            status, message, ..
+        } = error
+        else {
+            panic!("expected an API error, got {error:?}");
+        };
+        assert_eq!(status, 502);
+        assert!(message.contains("Bad Gateway"), "{message}");
+
+        let body = serde_json::json!({
+            "meta": { "status": 401, "msg": "Unauthorized" },
+            "response": [],
+        });
+        let error = failed_refresh(ResponseTemplate::new(401).set_body_json(body)).await;
+        assert!(
+            matches!(error, CrabError::Api { status: 401, .. }),
+            "{error:?}"
+        );
+
+        let error =
+            failed_refresh(ResponseTemplate::new(429).insert_header("retry-after", "30")).await;
+        assert!(
+            matches!(
+                error,
+                CrabError::RateLimit {
+                    retry_after: Some(30),
+                    ..
+                }
+            ),
+            "{error:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_unreadable_token_response_is_an_invalid_response() {
+        let body = serde_json::json!({ "access_token": "secret-token" });
+        let error = failed_refresh(ResponseTemplate::new(200).set_body_json(body)).await;
+        assert!(matches!(error, CrabError::InvalidResponse(_)), "{error:?}");
+        assert!(!format!("{error:?} {error}").contains("secret-token"));
     }
 
     #[test]

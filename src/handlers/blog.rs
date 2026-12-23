@@ -146,11 +146,7 @@ impl Blogs {
             .await
     }
 
-    pub async fn bulk_block(
-        &self,
-        blogs: Vec<impl Into<String>>,
-        force: bool,
-    ) -> CrabResult<EmptyResponse> {
+    pub async fn bulk_block(&self, blogs: Vec<impl Into<String>>, force: bool) -> CrabResult<()> {
         let path = api_path(&["blog", self.identifier.as_str(), "blocks", "bulk"])?;
         let blogs_str = blogs
             .into_iter()
@@ -167,6 +163,7 @@ impl Blogs {
                 },
             )
             .await
+            .map(EmptyResponse::discard)
     }
 
     /// Unblocks a specific blog
@@ -192,7 +189,7 @@ impl Blogs {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn unblock(&self, blog: impl Into<BlogIdentifier>) -> CrabResult<EmptyResponse> {
+    pub async fn unblock(&self, blog: impl Into<BlogIdentifier>) -> CrabResult<()> {
         let path = api_path(&["blog", self.identifier.as_str(), "blocks"])?;
         let blog_id: BlogIdentifier = blog.into();
 
@@ -202,6 +199,7 @@ impl Blogs {
                 &serde_json::json!({ "blocked_tumblelog": blog_id.as_str() }),
             )
             .await
+            .map(EmptyResponse::discard)
     }
 
     /// Clears all anonymous IP blocks
@@ -224,12 +222,13 @@ impl Blogs {
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn unblock_all_anonymous(&self) -> CrabResult<EmptyResponse> {
+    pub async fn unblock_all_anonymous(&self) -> CrabResult<()> {
         let path = api_path(&["blog", self.identifier.as_str(), "blocks"])?;
 
         self.client
             .delete_with_query(&path, &serde_json::json!({ "anonymous_only": true }))
             .await
+            .map(EmptyResponse::discard)
     }
 
     /// Get this blog's likes
@@ -2427,10 +2426,10 @@ pub struct BlocksBuilder {
 }
 
 impl BlocksBuilder {
-    pub fn new(client: Crabrave, identifier: impl Into<BlogIdentifier>) -> Self {
+    fn new(client: Crabrave, identifier: BlogIdentifier) -> Self {
         Self {
             client,
-            identifier: identifier.into(),
+            identifier,
             query: BlocksQuery::default(),
             next: NextPage::default(),
         }
@@ -2538,10 +2537,10 @@ pub struct FollowerUser {
 }
 
 impl FollowersBuilder {
-    pub fn new(client: Crabrave, identifier: impl Into<BlogIdentifier>) -> Self {
+    fn new(client: Crabrave, identifier: BlogIdentifier) -> Self {
         Self {
             client,
-            identifier: identifier.into(),
+            identifier,
             query: FollowersQuery::default(),
             next: NextPage::default(),
         }

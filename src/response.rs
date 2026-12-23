@@ -4,37 +4,29 @@ use crate::{ApiErrorDetail, CrabError, CrabResult};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-/// Standard Tumblr API response envelope
-///
-/// All Tumblr API responses follow this structure with metadata
-/// in the `meta` field and the actual response data in the `response` field.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct ApiResponse<T> {
-    /// Response metadata including status code and message
-    pub meta: Meta,
-    /// The actual response data
-    pub response: T,
+/// The envelope around every Tumblr API response
+#[derive(Deserialize)]
+struct Envelope {
+    meta: Meta,
+    /// The actual response data, which an error body may omit
+    response: Option<serde_json::Value>,
     /// Raw error objects from the envelope, present on error responses
     ///
     /// Kept as raw JSON so a malformed entry can never fail envelope parsing.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub errors: Vec<serde_json::Value>,
+    #[serde(default)]
+    errors: Vec<serde_json::Value>,
 }
 
-/// Response metadata returned by the API
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct Meta {
-    /// HTTP status code
-    pub status: u16,
-    /// Status message
-    pub msg: String,
+#[derive(Deserialize)]
+struct Meta {
+    status: u16,
+    msg: String,
 }
 
 /// A response type for endpoints that return no useful data
 ///
-/// Some Tumblr API endpoints return an empty array `[]` in the response field
+/// Use it with [`Crabrave::post`](crate::Crabrave::post) and the other request
+/// methods. Some Tumblr API endpoints return an empty array `[]` in the response field
 /// when there's no useful data to return (e.g., bulk operations, deletions),
 /// while others (per Tumblr's docs, e.g. filtered tags/content) return an
 /// empty object `{}` or `null` instead. This type accepts any of the three
@@ -59,40 +51,8 @@ impl<'de> Deserialize<'de> for EmptyResponse {
     }
 }
 
-impl<T> ApiResponse<T> {
-    /// Unwraps the response data, consuming the envelope
-    pub fn into_response(self) -> T {
-        self.response
-    }
-
-    /// Gets a reference to the response data
-    pub fn response_ref(&self) -> &T {
-        &self.response
-    }
-
-    /// Checks if the response was successful
-    pub fn is_success(&self) -> bool {
-        is_success(self.meta.status)
-    }
-}
-
-/// Parses a Tumblr API response from a JSON string
-///
-/// This function handles the standard response envelope and extracts
-/// the inner response data of type `T`.
-#[allow(dead_code)] // Used in tests
-pub fn parse_response<T: DeserializeOwned>(json: &str) -> CrabResult<T> {
-    parse_response_bytes(json.as_bytes())
-}
-
-/// Parses a Tumblr API response from bytes
-///
-/// Thin wrapper around [`parse_response_bytes_with_status`] for callers (and
-/// existing tests) that don't have an HTTP status to hand; it assumes 200,
-/// which preserves the original behavior of surfacing non-JSON bodies as
-/// `Serialization` errors.
-pub fn parse_response_bytes<T: DeserializeOwned>(bytes: &[u8]) -> CrabResult<T> {
-    parse_response_bytes_with_status(bytes, 200)
+impl EmptyResponse {
+    pub(crate) fn discard(self) {}
 }
 
 /// Parses a Tumblr API response from bytes, given the HTTP status of the request.
@@ -121,10 +81,7 @@ pub(crate) fn parse_response_bytes_with_status<T: DeserializeOwned>(
         return serde_json::from_value(serde_json::Value::Null).map_err(CrabError::Serialization);
     }
 
-    // `Option` lets an envelope omit `response` entirely, as an error body may.
-    // `#[serde(default)]` on the field would do the same but add a `T: Default`
-    // bound to the public `ApiResponse<T>`.
-    let envelope: ApiResponse<Option<serde_json::Value>> = match serde_json::from_slice(bytes) {
+    let envelope: Envelope = match serde_json::from_slice(bytes) {
         Ok(envelope) => envelope,
         Err(parse_err) => {
             return if is_success(http_status) {
@@ -243,6 +200,10 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    fn parse_response<T: DeserializeOwned>(json: &str) -> CrabResult<T> {
+        parse_response_bytes_with_status(json.as_bytes(), 200)
+    }
+
     #[derive(Debug, Deserialize, PartialEq)]
     struct TestData {
         name: String,
@@ -295,37 +256,6 @@ mod tests {
             }
             _ => panic!("Expected Api error"),
         }
-    }
-
-    #[test]
-    fn test_api_response_is_success() {
-        let response = ApiResponse {
-            meta: Meta {
-                status: 200,
-                msg: "OK".to_string(),
-            },
-            response: TestData {
-                name: "test".to_string(),
-                value: 42,
-            },
-            errors: Vec::new(),
-        };
-
-        assert!(response.is_success());
-    }
-
-    #[test]
-    fn test_api_response_is_not_success() {
-        let response: ApiResponse<()> = ApiResponse {
-            meta: Meta {
-                status: 500,
-                msg: "Internal Server Error".to_string(),
-            },
-            response: (),
-            errors: Vec::new(),
-        };
-
-        assert!(!response.is_success());
     }
 
     /// Helper: build a minimal valid post JSON object.

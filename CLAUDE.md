@@ -112,16 +112,14 @@ The project uses a modular structure with the main library in `lib.rs` and speci
 - Specialized errors for authentication and API failures
 
 **Response Parsing** (`response.rs`)
-- `ApiResponse<T>` envelope parser
+- Parses the `{meta, response}` envelope, which stays private
 - Smart status checking before deserialization
-- Handles Tumblr's `{meta, response}` structure
-- `EmptyResponse` for endpoints that don't return data
+- `EmptyResponse` accepts any empty body. Methods discard it and return `()`; it's public for use with `crab.post()` and the like
 
 **Models** (`models.rs`)
 - `Blog`, `User` - Core data structures
 - `BlogIdentifier` - Enum supporting name/hostname/UUID
 - `PostId` - Every post ID, in responses and as `impl Into<PostId>` in arguments. Text inside, because not every ID is documented as numeric; `like`/`unlike` still send a JSON number
-- `Page<T>` - Pagination wrapper with total count and next page links
 - `Links`/`Link` - Tumblr's `_links`, exposed as `links` on every list response that has them. List builders take `links.next` in `next_page(&link)`, which goes through `get_page` in `page.rs`
 - `TumblrmartAccessories`, `Badge` - Premium features
 - All models use serde for JSON serialization

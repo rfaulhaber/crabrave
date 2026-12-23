@@ -13,14 +13,6 @@ pub enum CrabError {
     #[error("Missing consumer key (API key)")]
     MissingConsumerKey,
 
-    /// Missing consumer secret in builder
-    #[error("Missing consumer secret")]
-    MissingConsumerSecret,
-
-    /// Missing access token in builder
-    #[error("Missing access token")]
-    MissingAccessToken,
-
     /// Invalid User-Agent header value
     #[error("Invalid User-Agent header value")]
     InvalidUserAgent,
@@ -55,13 +47,23 @@ pub enum CrabError {
         retry_after: Option<u64>,
     },
 
-    /// Authentication error
-    #[error("Authentication failed: {0}")]
-    Auth(String),
-
-    /// OAuth error
-    #[error("OAuth error: {0}")]
-    OAuth(String),
+    /// Tumblr rejected a request for an OAuth token
+    ///
+    /// The `error` code `invalid_grant` means that the authorization code or
+    /// refresh token is invalid, expired or revoked, so the user has to
+    /// authorize the app again. The codes are defined in
+    /// [RFC 6749](https://datatracker.ietf.org/doc/html/rfc6749#section-5.2).
+    ///
+    /// Other failures of a token request, such as a lost connection or an
+    /// outage, are reported as they are for any other request.
+    #[error("OAuth error: {error}{}", .description.as_ref().map_or_else(String::new, |text| format!(": {text}")))]
+    #[non_exhaustive]
+    OAuth {
+        /// OAuth error code, such as `invalid_grant`
+        error: String,
+        /// Explanation of the error, if Tumblr sent one
+        description: Option<String>,
+    },
 
     /// JSON serialization/deserialization error
     #[error("Serialization error: {0}")]
@@ -83,10 +85,6 @@ pub enum CrabError {
     #[error("Invalid API response: {0}")]
     InvalidResponse(String),
 
-    /// Resource not found
-    #[error("Resource not found: {0}")]
-    NotFound(String),
-
     /// Invalid parameter
     #[error("Invalid parameter: {0}")]
     InvalidParameter(String),
@@ -100,6 +98,18 @@ impl CrabError {
                 .downcast_ref::<reqwest::Error>()
                 .is_some_and(reqwest::Error::is_timeout),
             _ => false,
+        }
+    }
+
+    /// The status that the API responded with, if it responded with an error
+    ///
+    /// This is 429 for [`RateLimit`](Self::RateLimit). A 401 can mean that the
+    /// access token has expired.
+    pub fn status(&self) -> Option<u16> {
+        match self {
+            Self::Api { status, .. } => Some(*status),
+            Self::RateLimit { .. } => Some(429),
+            _ => None,
         }
     }
 
