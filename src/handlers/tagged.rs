@@ -3,102 +3,6 @@
 use crate::{CrabResult, Crabrave, handlers::blog::Post};
 use serde::{Deserialize, Serialize};
 
-/// API for searching posts by tag across the platform
-///
-/// Provides access to public posts that have been tagged with specific tags.
-///
-/// # Example
-///
-/// ```no_run
-/// use crabrave::Crabrave;
-///
-/// # async fn example() -> Result<(), crabrave::CrabError> {
-/// let crab = Crabrave::builder()
-///     .consumer_key("key")
-///     .build()?;
-///
-/// // Search for posts tagged with "photography"
-/// let posts = crab.tagged("photography").limit(20).send().await?;
-/// for post in posts.posts {
-///     println!("Post: {} from {}", post.id, post.blog_name);
-/// }
-/// # Ok(())
-/// # }
-/// ```
-#[derive(Clone)]
-pub struct Tagged {
-    client: Crabrave,
-    tag: String,
-}
-
-impl Tagged {
-    /// Creates a new Tagged API for the specified tag
-    pub(crate) fn new(client: Crabrave, tag: String) -> Self {
-        Self { client, tag }
-    }
-
-    /// Returns a builder for querying tagged posts
-    ///
-    /// # Example
-    ///
-    /// ```no_run
-    /// # use crabrave::Crabrave;
-    /// # async fn example() -> Result<(), crabrave::CrabError> {
-    /// # let crab = Crabrave::builder().consumer_key("key").build()?;
-    /// let posts = crab.tagged("photography")
-    ///     .limit(20)
-    ///     .before(1234567890)
-    ///     .send()
-    ///     .await?;
-    ///
-    /// for post in posts.posts {
-    ///     println!("Post: {}", post.id);
-    /// }
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub fn limit(self, limit: u32) -> TaggedBuilder {
-        TaggedBuilder::new(self.client, self.tag).limit(limit)
-    }
-
-    /// Returns posts before this timestamp
-    ///
-    /// # Example
-    ///
-    /// ```no_run
-    /// # use crabrave::Crabrave;
-    /// # async fn example() -> Result<(), crabrave::CrabError> {
-    /// # let crab = Crabrave::builder().consumer_key("key").build()?;
-    /// let posts = crab.tagged("art")
-    ///     .before(1234567890)
-    ///     .send()
-    ///     .await?;
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub fn before(self, timestamp: i64) -> TaggedBuilder {
-        TaggedBuilder::new(self.client, self.tag).before(timestamp)
-    }
-
-    /// Sends the request with default parameters
-    ///
-    /// This is a convenience method that creates a builder and immediately sends it.
-    ///
-    /// # Example
-    ///
-    /// ```no_run
-    /// # use crabrave::Crabrave;
-    /// # async fn example() -> Result<(), crabrave::CrabError> {
-    /// # let crab = Crabrave::builder().consumer_key("key").build()?;
-    /// let posts = crab.tagged("photography").send().await?;
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub async fn send(self) -> CrabResult<TaggedResponse> {
-        TaggedBuilder::new(self.client, self.tag).send().await
-    }
-}
-
 /// Query parameters for tagged posts
 #[derive(Debug, Clone, Serialize)]
 struct TaggedQuery {
@@ -118,19 +22,37 @@ struct TaggedQuery {
     npf: Option<bool>,
 }
 
-/// Builder for querying tagged posts
+/// Builder for searching public posts by tag
 ///
-/// This builder allows you to configure various parameters for searching posts
-/// by tag before sending the request.
+/// Made by [`Crabrave::tagged`].
 ///
 /// Posts are always returned in NPF (Neue Post Format) with structured content blocks.
+///
+/// # Example
+///
+/// ```no_run
+/// use crabrave::Crabrave;
+///
+/// # async fn example() -> Result<(), crabrave::CrabError> {
+/// let crab = Crabrave::builder()
+///     .consumer_key("key")
+///     .build()?;
+///
+/// // Search for posts tagged with "photography"
+/// let posts = crab.tagged("photography").limit(20).send().await?;
+/// for post in posts.posts {
+///     println!("Post: {} from {}", post.id, post.blog_name);
+/// }
+/// # Ok(())
+/// # }
+/// ```
 pub struct TaggedBuilder {
     client: Crabrave,
     query: TaggedQuery,
 }
 
 impl TaggedBuilder {
-    fn new(client: Crabrave, tag: String) -> Self {
+    pub(crate) fn new(client: Crabrave, tag: String) -> Self {
         Self {
             client,
             query: TaggedQuery {
@@ -215,18 +137,5 @@ mod tests {
         assert_eq!(builder.query.tag, "art");
         assert!(builder.query.limit.is_none());
         assert!(builder.query.before.is_none());
-    }
-
-    #[test]
-    fn test_tagged_struct() {
-        let client = Crabrave::builder()
-            .consumer_key("test")
-            .consumer_secret("test")
-            .access_token("test")
-            .build()
-            .unwrap();
-        let tagged = Tagged::new(client, "rust".to_string());
-
-        assert_eq!(tagged.tag, "rust");
     }
 }

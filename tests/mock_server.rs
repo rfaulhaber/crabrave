@@ -50,9 +50,9 @@ async fn test_blog_info_success() {
 
     assert!(result.is_ok());
     let info = result.unwrap();
-    assert_eq!(info.blog.name, "crabrave-demo");
-    assert_eq!(info.blog.title, "crabrave-demo");
-    assert_eq!(info.blog.posts, 22);
+    assert_eq!(info.name, "crabrave-demo");
+    assert_eq!(info.title, "crabrave-demo");
+    assert_eq!(info.posts, Some(22));
 }
 
 #[tokio::test]
@@ -1226,7 +1226,7 @@ async fn test_blog_notes() {
         Some("example-blog-014".to_string())
     );
     assert_eq!(notes.notes[2].note_type, NoteType::Like);
-    assert!(!notes.notes[2].followed);
+    assert_eq!(notes.notes[2].followed, Some(false));
 
     let links = notes.links.expect("expected pagination links");
     let next = links.next.expect("expected a next link");
@@ -1375,7 +1375,7 @@ async fn test_blog_notes_with_before_timestamp() {
     let result = client
         .blogs(TEST_BLOG_NAME)
         .notes("123456789")
-        .before_timestamp(1234567800)
+        .before(1234567800)
         .send()
         .await;
 
@@ -1500,9 +1500,9 @@ async fn test_user_info() {
 
     assert!(result.is_ok());
     let info = result.unwrap();
-    assert_eq!(info.user.name, "demo-primary");
-    assert_eq!(info.user.likes, 111534);
-    assert_eq!(info.user.blogs.len(), 4);
+    assert_eq!(info.name, "demo-primary");
+    assert_eq!(info.likes, 111534);
+    assert_eq!(info.blogs.len(), 4);
 }
 
 #[tokio::test]
@@ -3016,7 +3016,7 @@ async fn test_community_members() {
     let response = result.unwrap();
     assert_eq!(response.total_members, 1119);
     assert!(response.members[0].is_admin);
-    assert!(response.members[0].blog.followed);
+    assert_eq!(response.members[0].blog.followed, Some(true));
     assert_eq!(response.members[0].joined_ts, Some(1734388393));
 }
 
@@ -3692,7 +3692,7 @@ async fn test_blog_pages() {
         pages.pages[0].url,
         format!("https://{}.tumblr.com/about", TEST_BLOG_NAME)
     );
-    assert_eq!(pages.pages[0].updated, 1234567890);
+    assert_eq!(pages.pages[0].updated, Some(1234567890));
     assert!(pages.pages[0].body.contains("Welcome to my blog!"));
     assert_eq!(pages.pages[1].title, "Contact");
     assert_eq!(pages.pages[2].title, "FAQ");
@@ -3933,13 +3933,13 @@ async fn test_blog_page_by_name() {
 
     assert!(result.is_ok(), "Failed with: {:?}", result);
     let response = result.unwrap();
-    assert_eq!(response.page.title, "About Me");
+    assert_eq!(response.title, "About Me");
     assert_eq!(
-        response.page.url,
+        response.url,
         format!("https://{}.tumblr.com/about", TEST_BLOG_NAME)
     );
-    assert_eq!(response.page.updated, 1234567890);
-    assert!(response.page.body.contains("Welcome to my blog!"));
+    assert_eq!(response.updated, Some(1234567890));
+    assert!(response.body.contains("Welcome to my blog!"));
 }
 
 #[tokio::test]
@@ -3970,8 +3970,8 @@ async fn test_blog_page_contact() {
 
     assert!(result.is_ok(), "Failed with: {:?}", result);
     let response = result.unwrap();
-    assert_eq!(response.page.title, "Contact");
-    assert!(response.page.body.contains("test@example.com"));
+    assert_eq!(response.title, "Contact");
+    assert!(response.body.contains("test@example.com"));
 }
 
 #[tokio::test]
@@ -4236,34 +4236,30 @@ async fn test_user_limits() {
     let limits = result.unwrap();
 
     // Check posts limit
-    let posts = limits.user.posts.expect("posts limit should be present");
+    let posts = limits.posts.expect("posts limit should be present");
     assert_eq!(posts.limit, 500);
     assert_eq!(posts.remaining, 484);
     assert_eq!(posts.reset_at, 1785556800);
 
     // Check photos limit
-    let photos = limits.user.photos.expect("photos limit should be present");
+    let photos = limits.photos.expect("photos limit should be present");
     assert_eq!(photos.limit, 500);
     assert_eq!(photos.remaining, 497);
 
     // Check videos limit
-    let videos = limits.user.videos.expect("videos limit should be present");
+    let videos = limits.videos.expect("videos limit should be present");
     assert_eq!(videos.limit, 40);
     assert_eq!(videos.remaining, 40);
 
     // Check video_seconds limit
     let video_seconds = limits
-        .user
         .video_seconds
         .expect("video_seconds limit should be present");
     assert_eq!(video_seconds.limit, 7200);
     assert_eq!(video_seconds.remaining, 7200);
 
     // Check follows limit
-    let follows = limits
-        .user
-        .follows
-        .expect("follows limit should be present");
+    let follows = limits.follows.expect("follows limit should be present");
     assert_eq!(follows.limit, 200);
     assert_eq!(follows.remaining, 198);
 }
@@ -4301,11 +4297,11 @@ async fn test_user_limits_partial() {
     let limits = result.unwrap();
 
     // Only posts should be present
-    assert!(limits.user.posts.is_some());
-    assert!(limits.user.photos.is_none());
-    assert!(limits.user.videos.is_none());
-    assert!(limits.user.video_seconds.is_none());
-    assert!(limits.user.follows.is_none());
+    assert!(limits.posts.is_some());
+    assert!(limits.photos.is_none());
+    assert!(limits.videos.is_none());
+    assert!(limits.video_seconds.is_none());
+    assert!(limits.follows.is_none());
 }
 
 #[tokio::test]

@@ -237,6 +237,6 @@ fn test_post_deserializes_scheduling_fields() {
 
     let post: Post = serde_json::from_str(json).expect("valid post JSON");
     assert_eq!(post.queued_state.as_deref(), Some("scheduled"));
-    assert_eq!(post.scheduled_publish_time, 1782800000);
+    assert_eq!(post.scheduled_publish_time, Some(1782800000));
     assert_eq!(post.publish_on.as_deref(), Some("2026-08-01T12:00:00Z"));
 }

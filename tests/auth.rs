@@ -127,7 +127,7 @@ async fn test_api_key_only_client_deserializes_real_blog_info_fixture() {
 
     assert!(result.is_ok(), "Failed with: {:?}", result);
     let info = result.unwrap();
-    assert_eq!(info.blog.name, "crabrave-demo");
-    assert_eq!(info.blog.title, "crabrave-demo");
-    assert_eq!(info.blog.posts, 22);
+    assert_eq!(info.name, "crabrave-demo");
+    assert_eq!(info.title, "crabrave-demo");
+    assert_eq!(info.posts, Some(22));
 }

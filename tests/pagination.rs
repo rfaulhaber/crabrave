@@ -100,7 +100,7 @@ async fn conversation_notes_keep_microsecond_precision() {
         .blogs("crabrave-demo")
         .notes("819597601864335360")
         .mode(NoteMode::Conversation)
-        .before_timestamp(1)
+        .before(1)
         .next_page(&next)
         .send()
         .await;

@@ -20,7 +20,7 @@
 //!     .build()?;
 //!
 //! // Use the client (requires async runtime)
-//! // let blog_info = crab.blogs("staff").info().await?;
+//! // let blog = crab.blogs("staff").info().await?;
 //! # Ok::<(), crabrave::CrabError>(())
 //! ```
 //!
@@ -37,7 +37,7 @@
 //!     .consumer_key("your_consumer_key")
 //!     .build()?;
 //!
-//! // let blog_info = crab.blogs("staff").info().await?;
+//! // let blog = crab.blogs("staff").info().await?;
 //! # Ok::<(), crabrave::CrabError>(())
 //! ```
 //!
@@ -74,7 +74,7 @@
 //!     .build()?;
 //!
 //! // 5. Use the client
-//! let blog_info = crab.blogs("staff").info().await?;
+//! let blog = crab.blogs("staff").info().await?;
 //! # Ok(())
 //! # }
 //! ```
@@ -92,7 +92,7 @@ mod response;
 mod text_enum;
 
 pub use error::{ApiErrorDetail, CrabError, CrabResult};
-pub use handlers::{Blogs, Communities, Tagged, Users};
+pub use handlers::{Blogs, Communities, Users};
 pub use models::{Blog, BlogIdentifier, PostId, User};
 pub use response::EmptyResponse;
 
@@ -242,8 +242,8 @@ impl Crabrave {
     /// # Ok(())
     /// # }
     /// ```
-    pub fn tagged(&self, tag: impl Into<String>) -> handlers::Tagged {
-        handlers::Tagged::new(self.clone(), tag.into())
+    pub fn tagged(&self, tag: impl Into<String>) -> handlers::tagged::TaggedBuilder {
+        handlers::tagged::TaggedBuilder::new(self.clone(), tag.into())
     }
 
     /// Creates an API accessor for community operations

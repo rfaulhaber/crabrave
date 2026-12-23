@@ -33,8 +33,8 @@ async fn main() -> Result<(), crabrave::CrabError> {
         .build()?;
 
     // Get blog info
-    let info = crab.blogs("staff").info().await?;
-    println!("Blog: {}", info.blog.title);
+    let blog = crab.blogs("staff").info().await?;
+    println!("Blog: {}", blog.title);
 
     // Get dashboard posts
     let dashboard = crab.users().dashboard().limit(20).send().await?;
@@ -154,7 +154,7 @@ use crabrave::{CrabError, Crabrave};
 
 async fn print_blog_name(crab: &Crabrave) {
     match crab.blogs("nonexistent").info().await {
-        Ok(info) => println!("{}", info.blog.name),
+        Ok(blog) => println!("{}", blog.name),
         Err(CrabError::RateLimit { retry_after, .. }) => {
             println!("Rate limited, retry after {:?}s", retry_after);
         }

@@ -28,8 +28,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 ///     .build()?;
 ///
 /// // Get blog information
-/// let info = crab.blogs("staff").info().await?;
-/// println!("Blog: {} - {}", info.blog.name, info.blog.title);
+/// let blog = crab.blogs("staff").info().await?;
+/// println!("Blog: {} - {}", blog.name, blog.title);
 /// # Ok(())
 /// # }
 /// ```
@@ -53,9 +53,11 @@ impl Blogs {
     /// # use crabrave::Crabrave;
     /// # async fn example() -> Result<(), crabrave::CrabError> {
     /// # let crab = Crabrave::builder().consumer_key("key").build()?;
-    /// let info = crab.blogs("staff").info().await?;
-    /// println!("Blog title: {}", info.blog.title);
-    /// println!("Total posts: {}", info.blog.posts);
+    /// let blog = crab.blogs("staff").info().await?;
+    /// println!("Blog title: {}", blog.title);
+    /// if let Some(posts) = blog.posts {
+    ///     println!("Total posts: {posts}");
+    /// }
     /// # Ok(())
     /// # }
     /// ```
@@ -66,9 +68,15 @@ impl Blogs {
     /// - The blog doesn't exist
     /// - Network request fails
     /// - API returns an error
-    pub async fn info(&self) -> CrabResult<BlogInfo> {
+    pub async fn info(&self) -> CrabResult<Blog> {
+        #[derive(Deserialize)]
+        struct InfoResponse {
+            blog: Blog,
+        }
+
         let path = api_path(&["blog", self.identifier.as_str(), "info"])?;
-        self.client.get_path(&path).await
+        let response: InfoResponse = self.client.get_path(&path).await?;
+        Ok(response.blog)
     }
 
     /// Gets the blog's avatar
@@ -156,11 +164,14 @@ impl Blogs {
     /// comma, or an error if the request fails.
     pub async fn bulk_block(
         &self,
-        blogs: impl IntoIterator<Item = impl Into<String>>,
+        blogs: impl IntoIterator<Item = impl Into<BlogIdentifier>>,
         force: bool,
     ) -> CrabResult<()> {
         let path = api_path(&["blog", self.identifier.as_str(), "blocks", "bulk"])?;
-        let blogs: Vec<String> = blogs.into_iter().map(Into::into).collect();
+        let blogs: Vec<String> = blogs
+            .into_iter()
+            .map(|blog| blog.into().to_string())
+            .collect();
         let blogs_str = comma_list("blog identifier", &blogs)?;
 
         self.client
@@ -254,7 +265,8 @@ impl Blogs {
         FollowersBuilder::new(self.client.clone(), self.identifier.clone())
     }
 
-    pub async fn followed_by(&self, blog_name: impl std::fmt::Display) -> CrabResult<bool> {
+    /// Checks whether another blog follows this one
+    pub async fn followed_by(&self, blog: impl Into<BlogIdentifier>) -> CrabResult<bool> {
         #[derive(Deserialize)]
         struct FollowedByResponse {
             followed_by: bool,
@@ -263,7 +275,7 @@ impl Blogs {
         let path = api_path(&["blog", self.identifier.as_str(), "followed_by"])?;
         let resp: FollowedByResponse = self
             .client
-            .get_with_query(&path, &[("query", blog_name.to_string())])
+            .get_with_query(&path, &[("query", blog.into().as_str())])
             .await?;
         Ok(resp.followed_by)
     }
@@ -613,18 +625,24 @@ impl Blogs {
     ///     .page("about")
     ///     .await?;
     ///
-    /// println!("Page: {} - {}", page.page.title, page.page.url);
+    /// println!("Page: {} - {}", page.title, page.url);
     /// # Ok(())
     /// # }
     /// ```
-    pub async fn page(&self, page_name: impl AsRef<str>) -> CrabResult<SinglePageResponse> {
+    pub async fn page(&self, page_name: impl AsRef<str>) -> CrabResult<BlogPage> {
+        #[derive(Deserialize)]
+        struct PageResponse {
+            page: BlogPage,
+        }
+
         let path = api_path(&[
             "blog",
             self.identifier.as_str(),
             "pages",
             page_name.as_ref(),
         ])?;
-        self.client.get_path(&path).await
+        let response: PageResponse = self.client.get_path(&path).await?;
+        Ok(response.page)
     }
 
     /// Accesses operations for a specific post
@@ -727,14 +745,6 @@ impl Blogs {
             reblog_key.into(),
         )
     }
-}
-
-/// Response from the blog info endpoint
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct BlogInfo {
-    /// Blog information
-    pub blog: Blog,
 }
 
 /// Response from the avatar endpoint
@@ -1800,8 +1810,8 @@ pub struct Note {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub blog_url: Option<String>,
     /// Whether the requesting user follows this blog
-    #[serde(default)]
-    pub followed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub followed: Option<bool>,
     /// Shape of the blog's avatar (square or circle)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub avatar_shape: Option<String>,
@@ -1818,8 +1828,8 @@ pub struct Note {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub formatting: Option<Vec<serde_json::Value>>,
     /// Whether the authenticated user can block this note's author
-    #[serde(default)]
-    pub can_block: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub can_block: Option<bool>,
     /// Tags added in reblog (for reblogs_with_tags mode)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
@@ -1996,7 +2006,7 @@ impl NotesBuilder {
     ///
     /// Use this for pagination through notes. In "conversation" mode,
     /// this should be in microseconds; otherwise in seconds.
-    pub fn before_timestamp(mut self, timestamp: i64) -> Self {
+    pub fn before(mut self, timestamp: i64) -> Self {
         self.query.before_timestamp = Some(timestamp);
         self
     }
@@ -2135,14 +2145,6 @@ pub struct PagesResponse {
     pub links: Option<Links>,
 }
 
-/// Response from the single page endpoint
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct SinglePageResponse {
-    /// The requested page
-    pub page: BlogPage,
-}
-
 /// Represents a custom page on a Tumblr blog
 ///
 /// Pages are static content sections distinct from regular posts.
@@ -2156,8 +2158,8 @@ pub struct BlogPage {
     /// Full URL to the page
     pub url: String,
     /// Unix timestamp when the page was last updated
-    #[serde(default)]
-    pub updated: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub updated: Option<i64>,
 }
 
 /// Response from the posts endpoint
@@ -2181,6 +2183,9 @@ pub struct PostsResponse {
 ///
 /// This struct captures all fields from the Tumblr API response when using NPF mode.
 /// NPF provides structured content blocks instead of legacy HTML.
+///
+/// Fields about the user, such as [`liked`](Self::liked) and
+/// [`can_reply`](Self::can_reply), can be `None` when nobody is logged in.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct Post {
@@ -2218,8 +2223,8 @@ pub struct Post {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub date: Option<String>,
     /// Scheduled publish time (Unix timestamp, for queued posts)
-    #[serde(default)]
-    pub scheduled_publish_time: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scheduled_publish_time: Option<i64>,
     /// Human-readable publish time (for queued posts)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub publish_on: Option<String>,
@@ -2310,31 +2315,31 @@ pub struct Post {
 
     // === User relationship ===
     /// Whether the authenticated user follows this blog
-    #[serde(default)]
-    pub followed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub followed: Option<bool>,
     /// Whether the authenticated user has liked this post
-    #[serde(default)]
-    pub liked: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub liked: Option<bool>,
 
     // === Interaction permissions ===
     /// Whether the user can like this post
-    #[serde(default)]
-    pub can_like: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub can_like: Option<bool>,
     /// Whether the user can reblog this post
-    #[serde(default)]
-    pub can_reblog: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub can_reblog: Option<bool>,
     /// Whether the user can reply to this post
-    #[serde(default)]
-    pub can_reply: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub can_reply: Option<bool>,
     /// Whether the user can send this post in a message
-    #[serde(default)]
-    pub can_send_in_message: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub can_send_in_message: Option<bool>,
     /// Whether the user can mute notifications for this post
-    #[serde(default)]
-    pub can_mute: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub can_mute: Option<bool>,
     /// Whether to display the blog's avatar
-    #[serde(default)]
-    pub display_avatar: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub display_avatar: Option<bool>,
     /// Reblog interactability setting
     #[serde(default)]
     pub interactability_reblog: String,
@@ -2347,19 +2352,19 @@ pub struct Post {
     #[serde(default)]
     pub is_blaze_pending: bool,
     /// Whether this post can be ignited (boosted)
-    #[serde(default)]
-    pub can_ignite: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub can_ignite: Option<bool>,
     /// Whether this post can be blazed
-    #[serde(default)]
-    pub can_blaze: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub can_blaze: Option<bool>,
 
     // === Mute state ===
     /// Whether notifications for this post are muted
-    #[serde(default)]
-    pub muted: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub muted: Option<bool>,
     /// Timestamp when the mute ends (0 if not muted or muted indefinitely)
-    #[serde(default)]
-    pub mute_end_timestamp: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mute_end_timestamp: Option<i64>,
 
     // === Submission info ===
     /// Author of the submission (only present for submission posts)
@@ -2422,8 +2427,10 @@ pub struct TrailItem {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub blog: Option<TrailBlog>,
     /// Whether this trail item is the root post
-    #[serde(default)]
-    pub is_root_item: bool,
+    ///
+    /// Tumblr has only been seen to send this for posts in the legacy format.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_root_item: Option<bool>,
 }
 
 /// Post reference in a trail item

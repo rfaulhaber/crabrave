@@ -55,6 +55,12 @@ impl From<String> for BlogIdentifier {
     }
 }
 
+impl From<&String> for BlogIdentifier {
+    fn from(s: &String) -> Self {
+        Self::from(s.as_str())
+    }
+}
+
 impl From<&str> for BlogIdentifier {
     fn from(s: &str) -> Self {
         BlogIdentifier::from(s.to_string())
@@ -180,6 +186,10 @@ impl<'de> Deserialize<'de> for PostId {
 }
 
 /// Information about a Tumblr blog
+///
+/// Most fields are `None` when the blog is part of something else, such as a
+/// post. [`Blogs::info`](crate::Blogs::info) returns more of them. Those about
+/// the user, such as [`followed`](Self::followed), need a login.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct Blog {
@@ -197,54 +207,54 @@ pub struct Blog {
     /// Last update timestamp (Unix time)
     pub updated: i64,
     /// Total number of posts (from `posts` field)
-    #[serde(default)]
-    pub posts: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub posts: Option<u64>,
     /// Total number of posts (from `total_posts` field, sometimes present)
-    #[serde(default)]
-    pub total_posts: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_posts: Option<u64>,
     /// Whether the blog is NSFW
-    #[serde(default)]
-    pub is_nsfw: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_nsfw: Option<bool>,
     /// Whether the blog can be followed
-    #[serde(default)]
-    pub can_be_followed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub can_be_followed: Option<bool>,
     /// Whether the user is following this blog
-    #[serde(default)]
-    pub followed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub followed: Option<bool>,
 
     // === Ask settings ===
     /// Whether the blog accepts asks
-    #[serde(default)]
-    pub ask: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ask: Option<bool>,
     /// Whether the blog accepts anonymous asks
-    #[serde(default)]
-    pub ask_anon: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ask_anon: Option<bool>,
     /// Custom title for the ask page
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ask_page_title: Option<String>,
     /// Whether asks allow media attachments
-    #[serde(default)]
-    pub asks_allow_media: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asks_allow_media: Option<bool>,
 
     // === Interaction settings ===
     /// Whether the blog allows chat
-    #[serde(default)]
-    pub can_chat: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub can_chat: Option<bool>,
     /// Whether the user can send fan mail to this blog
-    #[serde(default)]
-    pub can_send_fan_mail: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub can_send_fan_mail: Option<bool>,
     /// Whether the blog can be subscribed to
-    #[serde(default)]
-    pub can_subscribe: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub can_subscribe: Option<bool>,
     /// Whether the user is subscribed to this blog
-    #[serde(default)]
-    pub subscribed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subscribed: Option<bool>,
     /// Whether the blog shares its likes publicly
-    #[serde(default)]
-    pub share_likes: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub share_likes: Option<bool>,
     /// Whether the blog shares who it follows publicly
-    #[serde(default)]
-    pub share_following: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub share_following: Option<bool>,
 
     // === Avatar and theme ===
     /// Blog avatar in various sizes
@@ -254,21 +264,21 @@ pub struct Blog {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theme: Option<Theme>,
     /// Theme ID
-    #[serde(default)]
-    pub theme_id: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub theme_id: Option<u64>,
 
     // === Premium features ===
     /// Tumblrmart accessories (badges, etc.)
     #[serde(default, deserialize_with = "crate::empty_object_as_none")]
     pub tumblrmart_accessories: Option<TumblrmartAccessories>,
     /// Whether the blog can show badges
-    #[serde(default)]
-    pub can_show_badges: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub can_show_badges: Option<bool>,
 
     // === Other flags ===
     /// Whether the blog is blocked from primary
-    #[serde(default)]
-    pub is_blocked_from_primary: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_blocked_from_primary: Option<bool>,
 }
 
 /// Avatar image at a specific size
