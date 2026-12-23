@@ -13,7 +13,7 @@
 // that mirrors a real API response; the default limit isn't enough for it.
 #![recursion_limit = "256"]
 
-use crabrave::handlers::blog::AvatarResponse;
+use crabrave::handlers::blog::AvatarSize;
 use crabrave::handlers::blog::{NoteType, NotificationType, PostFilter, PostState, PostType};
 use crabrave::handlers::communities::{CommunityPrivacy, JoinType};
 use crabrave::{CrabError, Crabrave};
@@ -1973,11 +1973,12 @@ async fn test_avatar_endpoint() {
 
     let result = client
         .blogs("demo")
-        .avatar(Some(64))
+        .avatar(AvatarSize::Px64)
         .await
         .expect("Callout failed");
 
-    assert!(matches!(result, AvatarResponse::ImageData(_)));
+    assert_eq!(result.content_type, "image/png");
+    assert_eq!(result.bytes, avatar);
 }
 
 #[tokio::test]
@@ -5000,11 +5001,12 @@ async fn test_avatar_endpoint_jpeg() {
 
     let result = client
         .blogs("demo")
-        .avatar(Some(64))
+        .avatar(AvatarSize::Px64)
         .await
         .expect("Callout failed");
 
-    assert!(matches!(result, AvatarResponse::ImageData(_)));
+    assert_eq!(result.content_type, "image/jpeg");
+    assert_eq!(result.bytes, avatar);
 }
 
 #[tokio::test]

@@ -101,7 +101,7 @@ use serde::{Deserialize, Deserializer};
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::handlers::blog::{AvatarResponse, AvatarResponseUrl};
+use crate::handlers::blog::Avatar;
 use crate::http::HttpSettings;
 
 /// Base URL for the Tumblr API v2
@@ -133,6 +133,8 @@ struct Auth {
 #[derive(Clone)]
 pub struct Crabrave {
     client: reqwest::Client,
+    /// Like `client`, but returns redirects instead of following them.
+    no_redirect_client: reqwest::Client,
     base_url: String,
     auth: Arc<Auth>,
 }
@@ -538,66 +540,75 @@ impl Crabrave {
         Self::handle_response(response).await
     }
 
-    /// A special variant of the generic GET but for handling the /blog/avatar endpoint specifically
-    pub(crate) async fn get_avatar(&self, path: &str) -> CrabResult<AvatarResponse> {
-        let url = self.url(path);
-        let request = self.apply_auth(self.client.get(&url));
+    /// Fetches the image that the avatar endpoint redirects to.
+    pub(crate) async fn get_avatar(&self, path: &str) -> CrabResult<Avatar> {
+        let request = self.apply_auth(self.client.get(self.url(path)));
         let response = request.send().await.map_err(CrabError::http)?;
-
-        Self::check_rate_limit(&response)?;
-
-        let status = response.status().as_u16();
-        let content_type = response
-            .headers()
-            .get(reqwest::header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("")
-            .to_string();
-        // Strip any "; charset=..." parameter before comparing.
-        let content_type = content_type
-            .split(';')
-            .next()
-            .unwrap_or("")
-            .trim()
-            .to_ascii_lowercase();
-
-        let bytes = response.bytes().await.map_err(CrabError::http)?;
-
-        // An error can arrive as an image, an HTML page or a JSON envelope, so
-        // the status has to be settled before the content type means anything.
-        if !(200..300).contains(&status) {
-            let message = if content_type.starts_with("image/") {
-                format!("unexpected {content_type} response body")
-            } else {
-                match response::parse_response_bytes_with_status::<serde_json::Value>(
-                    &bytes, status,
-                ) {
-                    Err(err) => return Err(err),
-                    Ok(_) => "unexpected success envelope".to_string(),
-                }
-            };
-            return Err(CrabError::Api {
-                status,
-                message,
-                errors: Vec::new(),
-            });
+        if !response.status().is_success() {
+            return Err(Self::avatar_error(response).await);
         }
 
-        // The endpoint 302-redirects to the blog's stored avatar file, so the
-        // final content type reflects whatever image format that blog uses
-        // (PNG, JPEG, GIF, ...) rather than always being PNG.
-        if content_type.starts_with("image/") {
-            Ok(AvatarResponse::ImageData(bytes.to_vec()))
-        } else if content_type == "application/json" || content_type.is_empty() {
-            let response: AvatarResponseUrl =
-                response::parse_response_bytes_with_status(&bytes, status)?;
-            Ok(AvatarResponse::ImageUrl {
-                avatar_url: response.avatar_url,
+        // Blogs keep their avatars in different formats, so any image will do.
+        let content_type = media_type(&response);
+        if !content_type.starts_with("image/") {
+            return Err(CrabError::InvalidResponse(format!(
+                "expected an image as the avatar, got {content_type:?}"
+            )));
+        }
+        let bytes = response.bytes().await.map_err(CrabError::http)?.to_vec();
+        Ok(Avatar {
+            content_type,
+            bytes,
+        })
+    }
+
+    /// Reads where the avatar endpoint redirects to, without going there.
+    pub(crate) async fn get_avatar_url(&self, path: &str) -> CrabResult<String> {
+        let request = self.apply_auth(self.no_redirect_client.get(self.url(path)));
+        let response = request.send().await.map_err(CrabError::http)?;
+        let status = response.status();
+        if status.is_client_error() || status.is_server_error() {
+            return Err(Self::avatar_error(response).await);
+        }
+
+        response
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|location| location.to_str().ok())
+            .and_then(|location| response.url().join(location).ok())
+            .map(String::from)
+            .ok_or_else(|| {
+                CrabError::InvalidResponse(format!(
+                    "expected a redirect to the avatar, got status {status} without a valid location"
+                ))
             })
+    }
+
+    /// Describes a failed avatar request, whose body can be an image, an HTML
+    /// page or a JSON envelope.
+    async fn avatar_error(response: reqwest::Response) -> CrabError {
+        if let Err(error) = Self::check_rate_limit(&response) {
+            return error;
+        }
+        let status = response.status().as_u16();
+        let content_type = media_type(&response);
+        let bytes = match response.bytes().await {
+            Ok(bytes) => bytes,
+            Err(error) => return CrabError::http(error),
+        };
+
+        let message = if content_type.starts_with("image/") {
+            format!("unexpected {content_type} response body")
         } else {
-            Err(CrabError::InvalidResponse(format!(
-                "unexpected content type for avatar response: {content_type}"
-            )))
+            match response::parse_response_bytes_with_status::<serde_json::Value>(&bytes, status) {
+                Err(error) => return error,
+                Ok(_) => "unexpected success envelope".to_string(),
+            }
+        };
+        CrabError::Api {
+            status,
+            message,
+            errors: Vec::new(),
         }
     }
 
@@ -942,6 +953,11 @@ impl CrabraveBuilder {
 
         #[allow(unused_mut)]
         let mut client_builder = self.http.client_builder()?;
+        #[allow(unused_mut)]
+        let mut no_redirect_builder = self
+            .http
+            .client_builder()?
+            .redirect(reqwest::redirect::Policy::none());
 
         #[cfg(feature = "cookies")]
         if !self.cookies.is_empty() {
@@ -949,19 +965,37 @@ impl CrabraveBuilder {
             for (cookie, url) in &self.cookies {
                 jar.add_cookie_str(cookie, &url::Url::parse(url)?);
             }
-            client_builder = client_builder.cookie_provider(Arc::new(jar));
+            let jar = Arc::new(jar);
+            client_builder = client_builder.cookie_provider(jar.clone());
+            no_redirect_builder = no_redirect_builder.cookie_provider(jar);
         }
 
         let client = client_builder.build().map_err(CrabError::http_client)?;
+        let no_redirect_client = no_redirect_builder
+            .build()
+            .map_err(CrabError::http_client)?;
 
         let base_url = self.base_url.unwrap_or_else(|| BASE_API_URL.to_string());
 
         Ok(Crabrave {
             client,
+            no_redirect_client,
             base_url,
             auth: Arc::new(auth),
         })
     }
+}
+
+/// Returns the response's content type in lowercase, without parameters.
+fn media_type(response: &reqwest::Response) -> String {
+    response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase()
 }
 
 /// Deserializes a field that the API represents as "no value" via `null`, `{}`,
