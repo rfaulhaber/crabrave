@@ -14,6 +14,8 @@
 #![recursion_limit = "256"]
 
 use crabrave::handlers::blog::AvatarResponse;
+use crabrave::handlers::blog::{NoteType, NotificationType, PostFilter, PostState, PostType};
+use crabrave::handlers::communities::{CommunityPrivacy, JoinType};
 use crabrave::{CrabError, Crabrave};
 use wiremock::matchers::{body_json, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -357,14 +359,14 @@ async fn test_blog_posts_with_filters() {
         .blogs("staff")
         .posts()
         .limit(5)
-        .post_type("photo")
+        .post_type(PostType::Photo)
         .send()
         .await;
 
     assert!(result.is_ok());
     let posts = result.unwrap();
     assert_eq!(posts.posts.len(), 1);
-    assert_eq!(posts.posts[0].post_type, "photo");
+    assert_eq!(posts.posts[0].post_type, PostType::Photo);
     assert_eq!(posts.total_posts, Some(1000));
 }
 
@@ -388,7 +390,7 @@ async fn test_blog_queue() {
     let queue = result.unwrap();
     assert_eq!(queue.posts.len(), 1);
     assert_eq!(queue.posts[0].id, "823667986154094592");
-    assert_eq!(queue.posts[0].state.as_deref(), Some("queued"));
+    assert_eq!(queue.posts[0].state, Some(PostState::Queue));
 }
 
 #[tokio::test]
@@ -553,7 +555,7 @@ async fn test_blog_drafts() {
     let drafts = result.unwrap();
     assert_eq!(drafts.posts.len(), 1);
     assert_eq!(drafts.posts[0].id, "823667985992564736");
-    assert_eq!(drafts.posts[0].state.as_deref(), Some("draft"));
+    assert_eq!(drafts.posts[0].state, Some(PostState::Draft));
 }
 
 #[tokio::test]
@@ -688,7 +690,10 @@ async fn test_blog_submissions() {
         Some("friendly-submitter".to_string())
     );
     assert_eq!(submissions.posts[0].is_submission, Some(true));
-    assert_eq!(submissions.posts[0].state, Some("submission".to_string()));
+    assert_eq!(
+        submissions.posts[0].state,
+        Some(PostState::Unknown("submission".to_string()))
+    );
     assert_eq!(submissions.posts[1].id, "555555");
     assert_eq!(
         submissions.posts[1].post_author,
@@ -780,7 +785,7 @@ async fn test_blog_submissions_with_filter() {
     let result = client
         .blogs(TEST_BLOG_NAME)
         .submissions()
-        .filter("text")
+        .filter(PostFilter::Text)
         .send()
         .await;
 
@@ -888,7 +893,7 @@ async fn test_blog_notifications() {
         notifs
             .notifications
             .iter()
-            .all(|n| n.notification_type == "milestone_post")
+            .all(|n| n.notification_type == NotificationType::MilestonePost)
     );
     assert_eq!(
         notifs.notifications[0].target_tumblelog_name,
@@ -982,7 +987,6 @@ async fn test_blog_notifications_with_types_filter() {
 
     let client = test_client(&mock_server).await;
 
-    use crabrave::handlers::blog::NotificationType;
     let result = client
         .blogs(TEST_BLOG_NAME)
         .notifications()
@@ -997,7 +1001,8 @@ async fn test_blog_notifications_with_types_filter() {
         notifs
             .notifications
             .iter()
-            .all(|n| n.notification_type == "like" || n.notification_type == "follow")
+            .all(|n| n.notification_type == NotificationType::Like
+                || n.notification_type == NotificationType::Follow)
     );
 }
 
@@ -1061,7 +1066,7 @@ async fn test_blog_notifications_with_rollups_disabled() {
         notifs
             .notifications
             .iter()
-            .all(|n| n.notification_type == "like")
+            .all(|n| n.notification_type == NotificationType::Like)
     );
 }
 
@@ -1172,7 +1177,10 @@ async fn test_blog_notifications_ask_type() {
     assert!(result.is_ok(), "Failed with: {:?}", result);
     let notifs = result.unwrap();
     assert_eq!(notifs.notifications.len(), 1);
-    assert_eq!(notifs.notifications[0].notification_type, "ask");
+    assert_eq!(
+        notifs.notifications[0].notification_type,
+        NotificationType::Ask
+    );
     assert_eq!(
         notifs.notifications[0].summary,
         Some("What's your favorite color?".to_string())
@@ -1211,13 +1219,13 @@ async fn test_blog_notes() {
     let notes = result.unwrap();
     assert_eq!(notes.notes.len(), 8);
     assert_eq!(notes.total_notes, Some(10885));
-    assert_eq!(notes.notes[0].note_type, "reblog");
+    assert_eq!(notes.notes[0].note_type, NoteType::Reblog);
     assert_eq!(notes.notes[0].blog_name, "example-blog-002");
     assert_eq!(
         notes.notes[0].reblog_parent_blog_name,
         Some("example-blog-014".to_string())
     );
-    assert_eq!(notes.notes[2].note_type, "like");
+    assert_eq!(notes.notes[2].note_type, NoteType::Like);
     assert!(!notes.notes[2].followed);
 
     let links = notes.links.expect("expected pagination links");
@@ -1253,7 +1261,7 @@ async fn test_blog_notes_likes_mode() {
     let notes = result.unwrap();
     assert_eq!(notes.notes.len(), 8);
     assert_eq!(notes.total_notes, Some(6597));
-    assert!(notes.notes.iter().all(|n| n.note_type == "like"));
+    assert!(notes.notes.iter().all(|n| n.note_type == NoteType::Like));
 }
 
 #[tokio::test]
@@ -1292,7 +1300,7 @@ async fn test_blog_notes_conversation_mode() {
     assert_eq!(group.total_likes, Some(6597));
     assert_eq!(group.total_reblogs, Some(4229));
     assert_eq!(group.notes.len(), 50);
-    assert_eq!(group.notes[0].note_type, "reblog");
+    assert_eq!(group.notes[0].note_type, NoteType::Reblog);
     assert_eq!(group.notes[0].blog_name, "example-blog-002");
 }
 
@@ -1323,7 +1331,7 @@ async fn test_blog_notes_reblogs_with_tags_mode() {
     assert!(result.is_ok(), "Failed with: {:?}", result);
     let notes = result.unwrap();
     assert_eq!(notes.notes.len(), 8);
-    assert!(notes.notes.iter().all(|n| n.note_type == "reblog"));
+    assert!(notes.notes.iter().all(|n| n.note_type == NoteType::Reblog));
     assert_eq!(
         notes.notes[0].reblog_parent_blog_name,
         Some("example-blog-014".to_string())
@@ -1440,7 +1448,7 @@ async fn test_blog_notes_rollup_mode() {
         notes
             .notes
             .iter()
-            .all(|n| n.note_type == "like" || n.note_type == "reblog")
+            .all(|n| n.note_type == NoteType::Like || n.note_type == NoteType::Reblog)
     );
 }
 
@@ -1779,7 +1787,7 @@ async fn test_npf_post_creation_as_draft() {
         .blogs(TEST_BLOG_NAME)
         .create_post()
         .add_block(crabrave::npf::ContentBlock::text("Work in progress..."))
-        .state("draft")
+        .state(PostState::Draft)
         .send()
         .await;
 
@@ -1808,7 +1816,7 @@ async fn test_npf_post_creation_queued() {
             crabrave::npf::ContentBlock::heading("Scheduled Post"),
             crabrave::npf::ContentBlock::text("This will be posted later"),
         ])
-        .state("queue")
+        .state(PostState::Queue)
         .tags(vec!["scheduled"])
         .send()
         .await;
@@ -2402,7 +2410,7 @@ async fn test_get_post() {
     let post_response = result.unwrap();
     assert_eq!(post_response.id, "819597601864335360");
     assert_eq!(post_response.blog_name, "crabrave-demo");
-    assert_eq!(post_response.post_type, "blocks");
+    assert_eq!(post_response.post_type, PostType::Blocks);
     assert_eq!(post_response.reblog_key, "4UatWJQP");
     assert_eq!(post_response.content.len(), 1);
 }
@@ -2468,7 +2476,7 @@ async fn test_edit_post_npf_with_state() {
         .post("789012")
         .edit()
         .add_block(crabrave::npf::ContentBlock::text("Moving to draft"))
-        .state("draft")
+        .state(PostState::Draft)
         .send()
         .await;
 
@@ -2650,7 +2658,7 @@ async fn test_reblog_post_to_draft() {
         .blogs(TEST_BLOG_NAME)
         .reblog("parent-blog-uuid", "post-to-reblog", "reblogkey")
         .comment("Saving this for later")
-        .state("draft")
+        .state(PostState::Draft)
         .send()
         .await;
 
@@ -2790,7 +2798,8 @@ async fn test_community_info() {
     assert_eq!(community.role, Some(MemberRole::Member));
     assert_eq!(community.is_muted, Some(false));
     assert_eq!(community.blog.unwrap().name, "my-blog");
-    assert_eq!(community.join_type.as_deref(), Some("request"));
+    assert_eq!(community.join_type, Some(JoinType::Request));
+    assert_eq!(community.visibility, Some(CommunityPrivacy::Public));
     assert_eq!(community.member_count, Some(1119));
 }
 
@@ -2832,8 +2841,6 @@ async fn test_community_info_for_edit() {
 
 #[tokio::test]
 async fn test_community_edit() {
-    use crabrave::handlers::communities::CommunityPrivacy;
-
     let mock_server = MockServer::start().await;
 
     Mock::given(method("PUT"))
@@ -4823,7 +4830,7 @@ async fn test_npf_posts() {
     let posts = result.unwrap();
     assert_eq!(posts.total_posts, Some(22));
     assert_eq!(posts.posts.len(), 8);
-    assert!(posts.posts.iter().all(|p| p.post_type == "blocks"));
+    assert!(posts.posts.iter().all(|p| p.post_type == PostType::Blocks));
     assert_eq!(posts.posts.get(2).unwrap().trail.len(), 1);
 }
 
@@ -4850,7 +4857,7 @@ async fn test_blog_posts_legacy() {
     assert_eq!(posts.total_posts, Some(22));
     assert_eq!(posts.posts.len(), 8);
     assert_eq!(posts.posts[0].id, "819598039806263296");
-    assert_eq!(posts.posts[0].post_type, "text");
+    assert_eq!(posts.posts[0].post_type, PostType::Text);
     assert!(posts.posts[0].content.is_empty());
 }
 

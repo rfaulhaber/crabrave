@@ -3,6 +3,7 @@
 use crate::models::{Link, Links, PostId};
 use crate::page::NextPage;
 use crate::path::api_path;
+use crate::text_enum::text_enum;
 use crate::{
     Blog, BlogIdentifier, CrabError, CrabResult, Crabrave, EmptyResponse,
     handlers::{following::FollowingBuilder, likes::LikesBuilder},
@@ -741,6 +742,62 @@ pub(crate) struct AvatarResponseUrl {
     pub avatar_url: String,
 }
 
+text_enum! {
+    /// State of a post
+    pub enum PostState {
+        /// Visible to everyone
+        Published = "published",
+        /// Waiting in the blog's queue, or scheduled
+        ///
+        /// Tumblr spells this `queue` in requests and `queued` in responses.
+        Queue = "queue" | "queued",
+        /// Saved as a draft
+        Draft = "draft",
+        /// Published, but visible only to the blog's members
+        Private = "private",
+        /// Submitted to the blog and not approved yet
+        Unapproved = "unapproved",
+    }
+}
+
+/// Writes a post's state as responses spell it, so that a post turns back into
+/// the JSON it was read from.
+fn serialize_response_state<S: serde::Serializer>(
+    state: &Option<PostState>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    match state {
+        Some(PostState::Queue) => serializer.serialize_str("queued"),
+        state => state.serialize(serializer),
+    }
+}
+
+text_enum! {
+    /// Type of a post
+    pub enum PostType {
+        /// Text post
+        Text = "text",
+        /// Quote
+        Quote = "quote",
+        /// Link
+        Link = "link",
+        /// Answered ask
+        Answer = "answer",
+        /// Video
+        Video = "video",
+        /// Audio
+        Audio = "audio",
+        /// Photo or photo set
+        Photo = "photo",
+        /// Chat transcript
+        Chat = "chat",
+        /// Post made of content blocks, whatever they contain
+        ///
+        /// Only appears in responses. It isn't a type to filter by.
+        Blocks = "blocks",
+    }
+}
+
 /// Sort order for posts returned by [`PostsBuilder`]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -821,7 +878,7 @@ struct PostsQuery {
     offset: Option<u64>,
 
     /// Filter by post type (text, photo, quote, link, chat, audio, video)
-    post_type: Option<String>,
+    post_type: Option<PostType>,
 
     /// Filter by tag
     tag: Option<TagFilter>,
@@ -864,7 +921,7 @@ impl PostsQuery {
             pairs.push(("offset".to_string(), v.to_string()));
         }
         if let Some(v) = &self.post_type {
-            pairs.push(("type".to_string(), v.clone()));
+            pairs.push(("type".to_string(), v.to_string()));
         }
         match &self.tag {
             Some(TagFilter::One(tag)) => pairs.push(("tag".to_string(), tag.clone())),
@@ -942,9 +999,9 @@ impl PostsBuilder {
         self
     }
 
-    /// Filters posts by type (text, photo, quote, link, chat, audio, video)
-    pub fn post_type(mut self, post_type: impl Into<String>) -> Self {
-        self.query.post_type = Some(post_type.into());
+    /// Filters posts by type
+    pub fn post_type(mut self, post_type: PostType) -> Self {
+        self.query.post_type = Some(post_type);
         self
     }
 
@@ -1063,9 +1120,9 @@ struct QueueQuery {
     #[serde(skip_serializing_if = "Option::is_none")]
     offset: Option<u64>,
 
-    /// Response format filter: "text" for plain text, "raw" for user-entered format
+    /// Post format other than HTML
     #[serde(skip_serializing_if = "Option::is_none")]
-    filter: Option<String>,
+    filter: Option<PostFilter>,
 
     /// Return posts in NPF format
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1107,14 +1164,9 @@ impl QueueBuilder {
         self
     }
 
-    /// Sets the response format filter
-    ///
-    /// Options:
-    /// - "text": Returns plain text only, strips HTML
-    /// - "raw": Returns the content in the user-entered format
-    /// - None (default): Returns HTML formatted content
-    pub fn filter(mut self, filter: impl Into<String>) -> Self {
-        self.query.filter = Some(filter.into());
+    /// Requests posts in a format other than HTML
+    pub fn filter(mut self, filter: PostFilter) -> Self {
+        self.query.filter = Some(filter);
         self
     }
 
@@ -1183,9 +1235,9 @@ struct DraftsQuery {
     #[serde(skip_serializing_if = "Option::is_none")]
     before_id: Option<PostId>,
 
-    /// Response format filter: "text" for plain text, "raw" for user-entered format
+    /// Post format other than HTML
     #[serde(skip_serializing_if = "Option::is_none")]
-    filter: Option<String>,
+    filter: Option<PostFilter>,
 
     /// Return posts in NPF format
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1223,14 +1275,9 @@ impl DraftsBuilder {
         self
     }
 
-    /// Sets the response format filter
-    ///
-    /// Options:
-    /// - "text": Returns plain text only, strips HTML
-    /// - "raw": Returns the content in the user-entered format
-    /// - None (default): Returns HTML formatted content
-    pub fn filter(mut self, filter: impl Into<String>) -> Self {
-        self.query.filter = Some(filter.into());
+    /// Requests posts in a format other than HTML
+    pub fn filter(mut self, filter: PostFilter) -> Self {
+        self.query.filter = Some(filter);
         self
     }
 
@@ -1281,9 +1328,9 @@ struct SubmissionQuery {
     #[serde(skip_serializing_if = "Option::is_none")]
     offset: Option<u64>,
 
-    /// Response format filter: "text" for plain text, "raw" for user-entered format
+    /// Post format other than HTML
     #[serde(skip_serializing_if = "Option::is_none")]
-    filter: Option<String>,
+    filter: Option<PostFilter>,
 
     /// Return posts in NPF format
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1342,14 +1389,9 @@ impl SubmissionBuilder {
         self
     }
 
-    /// Sets the response format filter
-    ///
-    /// Options:
-    /// - "text": Returns plain text only, strips HTML
-    /// - "raw": Returns the content in the user-entered format
-    /// - None (default): Returns HTML formatted content
-    pub fn filter(mut self, filter: impl Into<String>) -> Self {
-        self.query.filter = Some(filter.into());
+    /// Requests posts in a format other than HTML
+    pub fn filter(mut self, filter: PostFilter) -> Self {
+        self.query.filter = Some(filter);
         self
     }
 
@@ -1393,91 +1435,71 @@ pub struct SubmissionResponse {
     pub links: Option<Links>,
 }
 
-/// Types of notifications that can be filtered
-///
-/// Used to build the `types` query parameter for [`NotificationsBuilder::types`].
-///
-/// Tumblr's *published* type set (in its API docs) and what its live feed actually
-/// emits diverge — see the mention variants below. The `notification_type` on a
-/// returned [`Notification`] is a plain string, and not every emitted type has a
-/// variant here (the live feed also produces `milestone_post` and a bare `reblog`, for
-/// example), so match on the string when you need exhaustive handling.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[non_exhaustive]
-pub enum NotificationType {
-    Like,
-    Reply,
-    Follow,
-    /// A mention of the blog in a post body (`user_mention`).
+text_enum! {
+    /// Kind of notification
     ///
-    /// Undocumented, but this is the string Tumblr's live activity feed actually emits
-    /// for an in-post mention (verified empirically 2026-07-01) — not the documented
-    /// [`MentionInPost`](Self::MentionInPost). Here `from_tumblelog_name` (the mentioning
-    /// blog) and `target_tumblelog_name` (the post owner) are the same.
-    UserMention,
-    /// A mention of the blog in a reply/note on a post (`note_mention`).
-    ///
-    /// Undocumented, but this is what the live feed emits for a reply/note mention
-    /// (verified empirically 2026-07-01) — not the documented
-    /// [`MentionInReply`](Self::MentionInReply). The mentioned post belongs to
-    /// `target_tumblelog_name`, which differs from the actor in `from_tumblelog_name`
-    /// when the mention is in a reply on *another* blog's post.
-    NoteMention,
-    /// In-post mention as named in Tumblr's published API docs (`mention_in_post`).
-    ///
-    /// Kept because it is the documented name, but the live feed emits the undocumented
-    /// [`UserMention`](Self::UserMention) instead; this string was not observed on any
-    /// notification (2026-07-01).
-    MentionInPost,
-    /// In-reply mention as named in Tumblr's published API docs (`mention_in_reply`).
-    ///
-    /// Kept because it is the documented name, but the live feed emits the undocumented
-    /// [`NoteMention`](Self::NoteMention) instead; this string was not observed on any
-    /// notification (2026-07-01).
-    MentionInReply,
-    ReblogNaked,
-    ReblogWithContent,
-    Ask,
-    AnsweredAsk,
-    NewGroupBlogMember,
-    PostAttribution,
-    PostFlagged,
-    PostAppealAccepted,
-    PostAppealRejected,
-    WhatYouMissed,
-    ConversationalNote,
-}
-
-impl NotificationType {
-    /// Returns the string representation used in API requests
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            NotificationType::Like => "like",
-            NotificationType::Reply => "reply",
-            NotificationType::Follow => "follow",
-            NotificationType::UserMention => "user_mention",
-            NotificationType::NoteMention => "note_mention",
-            NotificationType::MentionInPost => "mention_in_post",
-            NotificationType::MentionInReply => "mention_in_reply",
-            NotificationType::ReblogNaked => "reblog_naked",
-            NotificationType::ReblogWithContent => "reblog_with_content",
-            NotificationType::Ask => "ask",
-            NotificationType::AnsweredAsk => "answered_ask",
-            NotificationType::NewGroupBlogMember => "new_group_blog_member",
-            NotificationType::PostAttribution => "post_attribution",
-            NotificationType::PostFlagged => "post_flagged",
-            NotificationType::PostAppealAccepted => "post_appeal_accepted",
-            NotificationType::PostAppealRejected => "post_appeal_rejected",
-            NotificationType::WhatYouMissed => "what_you_missed",
-            NotificationType::ConversationalNote => "conversational_note",
-        }
-    }
-}
-
-impl std::fmt::Display for NotificationType {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.as_str())
+    /// Tumblr's published list and what its live feed sends diverge, which is why
+    /// mentions have two variants each.
+    pub enum NotificationType {
+        /// A like on your post
+        Like = "like",
+        /// A reply on your post
+        Reply = "reply",
+        /// A new follower
+        Follow = "follow",
+        /// A mention of the blog in a post body (`user_mention`).
+        ///
+        /// Undocumented, but this is the string Tumblr's live activity feed actually emits
+        /// for an in-post mention (verified empirically 2026-07-01) — not the documented
+        /// [`MentionInPost`](Self::MentionInPost). Here `from_tumblelog_name` (the mentioning
+        /// blog) and `target_tumblelog_name` (the post owner) are the same.
+        UserMention = "user_mention",
+        /// A mention of the blog in a reply/note on a post (`note_mention`).
+        ///
+        /// Undocumented, but this is what the live feed emits for a reply/note mention
+        /// (verified empirically 2026-07-01) — not the documented
+        /// [`MentionInReply`](Self::MentionInReply). The mentioned post belongs to
+        /// `target_tumblelog_name`, which differs from the actor in `from_tumblelog_name`
+        /// when the mention is in a reply on *another* blog's post.
+        NoteMention = "note_mention",
+        /// In-post mention as named in Tumblr's published API docs (`mention_in_post`).
+        ///
+        /// Kept because it is the documented name, but the live feed emits the undocumented
+        /// [`UserMention`](Self::UserMention) instead; this string was not observed on any
+        /// notification (2026-07-01).
+        MentionInPost = "mention_in_post",
+        /// In-reply mention as named in Tumblr's published API docs (`mention_in_reply`).
+        ///
+        /// Kept because it is the documented name, but the live feed emits the undocumented
+        /// [`NoteMention`](Self::NoteMention) instead; this string was not observed on any
+        /// notification (2026-07-01).
+        MentionInReply = "mention_in_reply",
+        /// A reblog of your post, without commentary
+        ReblogNaked = "reblog_naked",
+        /// A reblog of your post, with commentary
+        ReblogWithContent = "reblog_with_content",
+        /// A new ask
+        Ask = "ask",
+        /// An answer to an ask that you sent
+        AnsweredAsk = "answered_ask",
+        /// A new member of your group blog
+        NewGroupBlogMember = "new_group_blog_member",
+        /// A post that uses content from yours
+        PostAttribution = "post_attribution",
+        /// A flagged post of yours
+        PostFlagged = "post_flagged",
+        /// An accepted appeal
+        PostAppealAccepted = "post_appeal_accepted",
+        /// A rejected appeal
+        PostAppealRejected = "post_appeal_rejected",
+        /// A post that Tumblr thinks you missed
+        WhatYouMissed = "what_you_missed",
+        /// A reply to, or reblog with a comment of, a post that you watch
+        ConversationalNote = "conversational_note",
+        /// A reblog of your post (observed on the live API; undocumented)
+        Reblog = "reblog",
+        /// A milestone reached by a post (observed on the live API; undocumented)
+        MilestonePost = "milestone_post",
     }
 }
 
@@ -1487,9 +1509,9 @@ impl std::fmt::Display for NotificationType {
 pub struct Notification {
     /// Unique identifier for this notification
     pub id: String,
-    /// Type of notification (like, reblog, follow, etc.)
+    /// Type of notification
     #[serde(rename = "type")]
-    pub notification_type: String,
+    pub notification_type: NotificationType,
     /// Unix epoch timestamp when the notification occurred
     pub timestamp: i64,
     /// Whether this notification is unread
@@ -1659,17 +1681,6 @@ impl NotificationsBuilder {
         self
     }
 
-    /// Filter notifications by type using string values
-    ///
-    /// Only return notifications of the specified types.
-    /// Use this if you need to specify types not covered by NotificationType enum.
-    ///
-    /// Uses the same indexed wire encoding as [`types`](Self::types).
-    pub fn types_str(mut self, types: Vec<impl Into<String>>) -> Self {
-        self.query.types = Some(types.into_iter().map(|t| t.into()).collect());
-        self
-    }
-
     /// Exclude notifications about specific posts
     ///
     /// Notifications about these post IDs will not be returned. Sent on the
@@ -1747,13 +1758,25 @@ impl std::fmt::Display for NoteMode {
     }
 }
 
+text_enum! {
+    /// Kind of note on a post
+    pub enum NoteType {
+        /// A like
+        Like = "like",
+        /// A reblog, with or without a comment
+        Reblog = "reblog",
+        /// A reply
+        Reply = "reply",
+    }
+}
+
 /// Represents a note (interaction) on a Tumblr post
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct Note {
-    /// Type of interaction (reblog, like, reply, posted, etc.)
+    /// Type of interaction
     #[serde(rename = "type")]
-    pub note_type: String,
+    pub note_type: NoteType,
     /// Unix epoch timestamp of the interaction
     ///
     /// `conversation` mode returns this with sub-second precision as a JSON
@@ -2164,9 +2187,12 @@ pub struct Post {
     pub blog_name: String,
     /// URL of the post
     pub post_url: String,
-    /// Type of post (always "blocks" in NPF mode)
+    /// Type of post
+    ///
+    /// Usually [`PostType::Blocks`], though some endpoints send the original
+    /// type of older posts.
     #[serde(rename = "type")]
-    pub post_type: String,
+    pub post_type: PostType,
     /// Original post type before NPF conversion ("regular", "photo", etc.)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub original_type: Option<String>,
@@ -2220,9 +2246,13 @@ pub struct Post {
     /// Reblog key (needed for reblogging this post)
     #[serde(default)]
     pub reblog_key: String,
-    /// Current state (published, queued, draft, private, submission)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub state: Option<String>,
+    /// Current state
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_response_state"
+    )]
+    pub state: Option<PostState>,
     /// Queued state
     #[serde(skip_serializing_if = "Option::is_none")]
     pub queued_state: Option<String>,
@@ -2789,12 +2819,12 @@ mod tests {
         let builder = PostsBuilder::new(client, identifier)
             .limit(10)
             .offset(20)
-            .post_type("photo")
+            .post_type(PostType::Photo)
             .tag("art");
 
         assert_eq!(builder.query.limit, Some(10));
         assert_eq!(builder.query.offset, Some(20));
-        assert_eq!(builder.query.post_type, Some("photo".to_string()));
+        assert_eq!(builder.query.post_type, Some(PostType::Photo));
         assert_eq!(builder.query.tag, Some(TagFilter::One("art".to_string())));
     }
 

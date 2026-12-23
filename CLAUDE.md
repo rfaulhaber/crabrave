@@ -120,6 +120,7 @@ The project uses a modular structure with the main library in `lib.rs` and speci
 - `Blog`, `User` - Core data structures
 - `BlogIdentifier` - Enum supporting name/hostname/UUID
 - `PostId` - Every post ID, in responses and as `impl Into<PostId>` in arguments. Text inside, because not every ID is documented as numeric; `like`/`unlike` still send a JSON number
+- Fixed text values are enums made with `text_enum!` (`text_enum.rs`), such as `PostState`. Each keeps values it doesn't know in `Unknown(String)`, so a new one never breaks parsing
 - `Links`/`Link` - Tumblr's `_links`, exposed as `links` on every list response that has them. List builders take `links.next` in `next_page(&link)`, which goes through `get_page` in `page.rs`
 - `TumblrmartAccessories`, `Badge` - Premium features
 - All models use serde for JSON serialization
@@ -221,13 +222,13 @@ crab.blogs("my-blog")
     .send()
     .await?
 
-// Schedule a post (publish_on requires state "queue"; ISO 8601) or
+// Schedule a post (publish_on requires `PostState::Queue`; ISO 8601) or
 // backdate one with date(). When editing a scheduled post, resend its
 // publish_on or the schedule is silently dropped.
 crab.blogs("my-blog")
     .create_post()
     .add_block(ContentBlock::text("Later!"))
-    .state("queue")
+    .state(PostState::Queue)
     .publish_on("2026-08-15T12:00:00Z")
     .send()
     .await?

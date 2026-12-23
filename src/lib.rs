@@ -89,6 +89,7 @@ pub mod oauth;
 mod page;
 mod path;
 mod response;
+mod text_enum;
 
 pub use error::{ApiErrorDetail, CrabError, CrabResult};
 pub use handlers::{Blogs, Communities, Tagged, Users};

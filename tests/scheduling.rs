@@ -67,7 +67,7 @@ async fn test_create_post_sends_publish_on_when_queued() {
         .blogs(TEST_BLOG_NAME)
         .create_post()
         .add_block(ContentBlock::text("Scheduled for later"))
-        .state("queue")
+        .state(crabrave::handlers::blog::PostState::Queue)
         .publish_on("2026-08-15T10:00:00Z")
         .send()
         .await;

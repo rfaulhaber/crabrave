@@ -17,7 +17,7 @@ async fn assigning_an_unknown_role_is_rejected_without_a_request() {
 
     let result = client
         .communities("example")
-        .change_role("some-blog", MemberRole::Unknown)
+        .change_role("some-blog", MemberRole::Unknown("owner".to_string()))
         .await;
 
     assert!(matches!(result, Err(CrabError::InvalidParameter(_))));

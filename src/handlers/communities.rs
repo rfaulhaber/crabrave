@@ -10,6 +10,7 @@ use crate::models::{Link, Links, PostId};
 use crate::npf::MediaObject;
 use crate::page::NextPage;
 use crate::path::api_path;
+use crate::text_enum::text_enum;
 use crate::{Blog, BlogIdentifier, CrabError, CrabResult, Crabrave, EmptyResponse};
 use serde::{Deserialize, Serialize};
 
@@ -443,10 +444,10 @@ impl Communities {
         blog: impl Into<BlogIdentifier>,
         role: MemberRole,
     ) -> CrabResult<()> {
-        if role == MemberRole::Unknown {
-            return Err(CrabError::InvalidParameter(
-                "MemberRole::Unknown cannot be assigned".to_string(),
-            ));
+        if let MemberRole::Unknown(role) = &role {
+            return Err(CrabError::InvalidParameter(format!(
+                "{role:?} is not a role that can be assigned"
+            )));
         }
 
         let blog_id: BlogIdentifier = blog.into();
@@ -1069,9 +1070,9 @@ pub struct Community {
     /// Community language code, e.g. `en_US` (observed on the live API; undocumented)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
-    /// Community visibility, `public` or `private`
+    /// Who can view the community
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub visibility: Option<String>,
+    pub visibility: Option<CommunityPrivacy>,
     /// Number of members
     #[serde(skip_serializing_if = "Option::is_none")]
     pub member_count: Option<u64>,
@@ -1140,11 +1141,8 @@ pub struct Community {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub population_cap: Option<u64>,
     /// How the community can be joined
-    ///
-    /// Tumblr documents `invite` and `free`, but the live API also returns
-    /// undocumented values (e.g. `request`), so this is left as a string.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub join_type: Option<String>,
+    pub join_type: Option<JoinType>,
     /// The invite link to join the community (admins only; `None` if disabled)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub invite_link: Option<String>,
@@ -1184,28 +1182,35 @@ pub struct CommunitySettings {
     /// Whether an invite link is available for this community
     #[serde(skip_serializing_if = "Option::is_none")]
     pub invite_links_enabled: Option<bool>,
-    /// What join options non-members have, `free` or `invite`
+    /// What join options non-members have
     ///
     /// Note that the top-level [`Community::join_type`] takes precedence.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub join_type: Option<String>,
+    pub join_type: Option<JoinType>,
 }
 
-/// Member role in a community
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-#[non_exhaustive]
-pub enum MemberRole {
-    /// Regular member
-    Member,
-    /// Community moderator
-    Moderator,
-    /// Community administrator
-    Admin,
-    /// Catch-all for unrecognized roles.
-    /// Prevents deserialization failures when the API introduces new roles.
-    #[serde(other)]
-    Unknown,
+text_enum! {
+    /// How people can join a community
+    pub enum JoinType {
+        /// Anyone can join
+        Free = "free",
+        /// Only people with an invitation can join
+        Invite = "invite",
+        /// People can ask to join (observed on the live API; undocumented)
+        Request = "request",
+    }
+}
+
+text_enum! {
+    /// Member role in a community
+    pub enum MemberRole {
+        /// Regular member
+        Member = "member",
+        /// Community moderator
+        Moderator = "moderator",
+        /// Community administrator
+        Admin = "admin",
+    }
 }
 
 /// A reaction to add to a community post
@@ -1664,23 +1669,13 @@ impl InvitationsBuilder {
     }
 }
 
-/// Privacy setting for a community
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum CommunityPrivacy {
-    /// Anyone can view the community
-    Public,
-    /// Only members can view the community
-    Private,
-}
-
-impl Serialize for CommunityPrivacy {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        // The API expects a number: 0 for public, 1 for private.
-        serializer.serialize_u8(match self {
-            Self::Public => 0,
-            Self::Private => 1,
-        })
+text_enum! {
+    /// Privacy setting for a community
+    pub enum CommunityPrivacy {
+        /// Anyone can view the community
+        Public = "public",
+        /// Only members can view the community
+        Private = "private",
     }
 }
 
@@ -1694,7 +1689,7 @@ struct EditCommunityRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     handle: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    privacy: Option<CommunityPrivacy>,
+    privacy: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     tags: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1704,7 +1699,7 @@ struct EditCommunityRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     invite_links_enabled: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    join_type: Option<String>,
+    join_type: Option<JoinType>,
 }
 
 /// Builder for editing a community's settings
@@ -1715,6 +1710,7 @@ pub struct EditCommunityBuilder {
     client: Crabrave,
     handle: String,
     body: EditCommunityRequest,
+    privacy: Option<CommunityPrivacy>,
 }
 
 impl EditCommunityBuilder {
@@ -1723,6 +1719,7 @@ impl EditCommunityBuilder {
             client,
             handle,
             body: EditCommunityRequest::default(),
+            privacy: None,
         }
     }
 
@@ -1751,7 +1748,7 @@ impl EditCommunityBuilder {
 
     /// Sets the community's privacy
     pub fn privacy(mut self, privacy: CommunityPrivacy) -> Self {
-        self.body.privacy = Some(privacy);
+        self.privacy = Some(privacy);
         self
     }
 
@@ -1779,12 +1776,9 @@ impl EditCommunityBuilder {
         self
     }
 
-    /// Sets the join type
-    ///
-    /// Tumblr documents `invite` and `free`; the live API also uses
-    /// undocumented values (e.g. `request`), so this accepts any string.
-    pub fn join_type(mut self, join_type: impl Into<String>) -> Self {
-        self.body.join_type = Some(join_type.into());
+    /// Sets how people can join
+    pub fn join_type(mut self, join_type: JoinType) -> Self {
+        self.body.join_type = Some(join_type);
         self
     }
 
@@ -1795,12 +1789,26 @@ impl EditCommunityBuilder {
     ///
     /// # Errors
     ///
-    /// Returns an error if:
+    /// Returns [`CrabError::InvalidParameter`] for
+    /// [`CommunityPrivacy::Unknown`], which has no number to send.
+    ///
+    /// Also returns an error if:
     /// - A provided parameter is invalid (400)
     /// - The user doesn't have permission to edit the community (403)
     /// - The API failed to save the community (503)
     /// - Network request fails
-    pub async fn send(self) -> CrabResult<Community> {
+    pub async fn send(mut self) -> CrabResult<Community> {
+        // This endpoint takes a number, although responses use text.
+        self.body.privacy = match self.privacy {
+            Some(CommunityPrivacy::Public) => Some(0),
+            Some(CommunityPrivacy::Private) => Some(1),
+            Some(CommunityPrivacy::Unknown(privacy)) => {
+                return Err(CrabError::InvalidParameter(format!(
+                    "{privacy:?} is not a privacy setting that can be sent"
+                )));
+            }
+            None => None,
+        };
         let path = api_path(&["communities", &self.handle])?;
         self.client.put_json(&path, &self.body).await
     }
@@ -1900,27 +1908,15 @@ mod tests {
     }
 
     #[test]
-    fn test_community_privacy_serialization() {
-        assert_eq!(
-            serde_json::to_string(&CommunityPrivacy::Public).unwrap(),
-            "0"
-        );
-        assert_eq!(
-            serde_json::to_string(&CommunityPrivacy::Private).unwrap(),
-            "1"
-        );
-    }
-
-    #[test]
     fn test_edit_builder_only_sends_set_fields() {
         let builder = EditCommunityBuilder::new(test_client(), "rust-community".to_string())
             .title("New Title")
-            .privacy(CommunityPrivacy::Private);
+            .about("New about");
 
         let body = serde_json::to_value(&builder.body).unwrap();
         assert_eq!(
             body,
-            serde_json::json!({"title": "New Title", "privacy": 1})
+            serde_json::json!({"title": "New Title", "about": "New about"})
         );
     }
 
@@ -1939,7 +1935,7 @@ mod tests {
             "\"admin\""
         );
         assert_eq!(
-            serde_json::to_string(&MemberRole::Unknown).unwrap(),
+            serde_json::to_string(&MemberRole::Unknown("unknown".to_string())).unwrap(),
             "\"unknown\""
         );
     }
@@ -1960,7 +1956,7 @@ mod tests {
         );
         assert_eq!(
             serde_json::from_str::<MemberRole>("\"owner\"").unwrap(),
-            MemberRole::Unknown
+            MemberRole::Unknown("owner".to_string())
         );
     }
 
