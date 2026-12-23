@@ -6,6 +6,7 @@
 //! See [this](https://www.tumblr.com/docs/npf) for Tumblr's NPF specification.
 
 use crate::models::PostId;
+use crate::text_enum::text_enum;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::ops::Range;
 
@@ -15,10 +16,10 @@ use std::ops::Range;
 /// simple ones; for more options, build the block's own type and convert it:
 ///
 /// ```
-/// use crabrave::npf::{ContentBlock, TextBlock};
+/// use crabrave::npf::{ContentBlock, TextBlock, TextSubtype};
 ///
 /// let item: ContentBlock = TextBlock::new("Milk")
-///     .subtype("unordered-list-item")
+///     .subtype(TextSubtype::UnorderedListItem)
 ///     .into();
 /// ```
 ///
@@ -58,9 +59,9 @@ pub enum ContentBlock {
 pub struct TextBlock {
     /// The text content
     pub text: String,
-    /// Optional subtype (heading1, heading2, indented, quote, ordered-list-item, unordered-list-item, chat, quirky)
+    /// Optional subtype, which gives the text a meaning and a look
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub subtype: Option<String>,
+    pub subtype: Option<TextSubtype>,
     /// Optional inline formatting
     #[serde(skip_serializing_if = "Option::is_none")]
     pub formatting: Option<Vec<InlineFormat>>,
@@ -70,6 +71,28 @@ pub struct TextBlock {
     /// and `indented` subtypes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub indent_level: Option<u8>,
+}
+
+text_enum! {
+    /// Meaning of a text block, which clients use to style it
+    pub enum TextSubtype {
+        /// Post heading
+        Heading1 = "heading1",
+        /// Section subheading
+        Heading2 = "heading2",
+        /// Text in a large cursive font
+        Quirky = "quirky",
+        /// Short quotation
+        Quote = "quote",
+        /// Longer quotation or photo caption
+        Indented = "indented",
+        /// Line of a chat, in a monospace font
+        Chat = "chat",
+        /// Item of a numbered list
+        OrderedListItem = "ordered-list-item",
+        /// Item of a bulleted list
+        UnorderedListItem = "unordered-list-item",
+    }
 }
 
 /// An image
@@ -304,16 +327,16 @@ pub struct PollBlock {
 /// Positions count Unicode code points, not bytes, so an offset from
 /// [`str::find`] only works for ASCII text. Convert it with
 /// `text[..offset].chars().count()`.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct InlineFormat {
     /// Start position in the text (inclusive)
     pub start: usize,
     /// End position in the text (exclusive)
     pub end: usize,
-    /// Format type (bold, italic, strikethrough, small, link, mention, color)
+    /// Format type
     #[serde(rename = "type")]
-    pub format_type: String,
+    pub format_type: FormatType,
     /// Optional URL (for link format type)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
@@ -323,6 +346,26 @@ pub struct InlineFormat {
     /// Optional hex color (for color format type)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hex: Option<String>,
+}
+
+text_enum! {
+    /// Kind of inline formatting
+    pub enum FormatType {
+        /// Bold text
+        Bold = "bold",
+        /// Italic text
+        Italic = "italic",
+        /// Struck-through text
+        Strikethrough = "strikethrough",
+        /// Small text
+        Small = "small",
+        /// Link to a URL, made with [`InlineFormat::link`]
+        Link = "link",
+        /// Mention of a blog, made with [`InlineFormat::mention`]
+        Mention = "mention",
+        /// Colored text, made with [`InlineFormat::color`]
+        Color = "color",
+    }
 }
 
 /// Reference to a blog (for mentions)
@@ -606,22 +649,16 @@ pub struct EmbedIframe {
     pub height: Option<u32>,
 }
 
-/// Paywall subtype for premium content blocks
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-#[non_exhaustive]
-pub enum PaywallSubtype {
-    /// Call-to-action paywall
-    Cta,
-    /// Divider paywall (content below is hidden)
-    Divider,
-    /// Disabled paywall
-    Disabled,
-    /// Catch-all preserving the value of unrecognized paywall subtypes.
-    /// Prevents deserialization failures when the API introduces new types and
-    /// round-trips the value unchanged on serialization.
-    #[serde(untagged)]
-    Unknown(String),
+text_enum! {
+    /// Paywall subtype for premium content blocks
+    pub enum PaywallSubtype {
+        /// Call-to-action paywall
+        Cta = "cta",
+        /// Divider paywall (content below is hidden)
+        Divider = "divider",
+        /// Disabled paywall
+        Disabled = "disabled",
+    }
 }
 
 /// A single answer option in a poll
@@ -732,12 +769,24 @@ pub struct DisplayBlock {
 }
 
 /// Display mode for blocks in a row
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct DisplayMode {
-    /// Mode type (weighted, carousel)
+    /// Mode type
     #[serde(rename = "type")]
-    pub mode_type: String,
+    pub mode_type: DisplayModeType,
+}
+
+text_enum! {
+    /// How the blocks in a row are laid out
+    pub enum DisplayModeType {
+        /// Blocks share the width of the row (the default)
+        Weighted = "weighted",
+        /// Blocks are full-width pages to swipe through
+        ///
+        /// Tumblr lets only some creators post these.
+        Carousel = "carousel",
+    }
 }
 
 /// Attribution for ask layouts
@@ -763,12 +812,12 @@ impl ContentBlock {
 
     /// Creates a post heading, a text block with the `heading1` subtype
     pub fn heading(text: impl Into<String>) -> Self {
-        TextBlock::new(text).subtype("heading1").into()
+        TextBlock::new(text).subtype(TextSubtype::Heading1).into()
     }
 
     /// Creates a section subheading, a text block with the `heading2` subtype
     pub fn subheading(text: impl Into<String>) -> Self {
-        TextBlock::new(text).subtype("heading2").into()
+        TextBlock::new(text).subtype(TextSubtype::Heading2).into()
     }
 
     /// Creates a link content block
@@ -812,10 +861,10 @@ impl TextBlock {
         }
     }
 
-    /// Sets the subtype, such as `"quote"` or `"ordered-list-item"`
+    /// Sets the subtype, such as a quote or a list item
     #[must_use]
-    pub fn subtype(mut self, subtype: impl Into<String>) -> Self {
-        self.subtype = Some(subtype.into());
+    pub fn subtype(mut self, subtype: TextSubtype) -> Self {
+        self.subtype = Some(subtype);
         self
     }
 
@@ -1050,13 +1099,15 @@ impl PollAnswer {
 }
 
 impl InlineFormat {
-    /// Creates formatting that needs only a type, such as `"bold"` or `"italic"`
-    pub fn new(range: Range<usize>, format_type: impl Into<String>) -> Self {
+    /// Creates formatting that needs only a type, such as bold or italic
+    pub fn new(range: Range<usize>, format_type: FormatType) -> Self {
         Self {
             start: range.start,
             end: range.end,
-            format_type: format_type.into(),
-            ..Self::default()
+            format_type,
+            url: None,
+            blog: None,
+            hex: None,
         }
     }
 
@@ -1064,7 +1115,7 @@ impl InlineFormat {
     pub fn link(range: Range<usize>, url: impl Into<String>) -> Self {
         Self {
             url: Some(url.into()),
-            ..Self::new(range, "link")
+            ..Self::new(range, FormatType::Link)
         }
     }
 
@@ -1072,7 +1123,7 @@ impl InlineFormat {
     pub fn mention(range: Range<usize>, blog: BlogReference) -> Self {
         Self {
             blog: Some(blog),
-            ..Self::new(range, "mention")
+            ..Self::new(range, FormatType::Mention)
         }
     }
 
@@ -1080,7 +1131,7 @@ impl InlineFormat {
     pub fn color(range: Range<usize>, hex: impl Into<String>) -> Self {
         Self {
             hex: Some(hex.into()),
-            ..Self::new(range, "color")
+            ..Self::new(range, FormatType::Color)
         }
     }
 }
@@ -1226,11 +1277,9 @@ impl DisplayBlock {
 }
 
 impl DisplayMode {
-    /// Creates a display mode, either `"weighted"` or `"carousel"`
-    pub fn new(mode_type: impl Into<String>) -> Self {
-        Self {
-            mode_type: mode_type.into(),
-        }
+    /// Creates a display mode
+    pub fn new(mode_type: DisplayModeType) -> Self {
+        Self { mode_type }
     }
 }
 
@@ -1569,7 +1618,7 @@ mod tests {
             match block {
                 ContentBlock::Text(TextBlock { text, subtype, .. }) => {
                     assert_eq!(text, "Title");
-                    assert_eq!(subtype.as_deref(), Some(expected));
+                    assert_eq!(subtype.as_ref().map(TextSubtype::as_str), Some(expected));
                 }
                 _ => panic!("Expected text block"),
             }
@@ -1677,7 +1726,7 @@ mod tests {
     #[test]
     fn test_display_mode() {
         let mode = DisplayMode {
-            mode_type: "weighted".to_string(),
+            mode_type: DisplayModeType::Weighted,
         };
         let json = serde_json::to_string(&mode).unwrap();
         assert!(json.contains("\"type\":\"weighted\""));

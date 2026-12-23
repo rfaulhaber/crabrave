@@ -6,8 +6,9 @@
 use crabrave::npf::{
     AppAttribution, AskAttribution, AskLayout, Attribution, AttributionBlog, AttributionPost,
     AudioBlock, BlogAttribution, BlogReference, ContentBlock, DisplayBlock, DisplayMode,
-    ImageBlock, InlineFormat, LayoutBlock, LinkBlock, MediaObject, PaywallBlock, PaywallSubtype,
-    PollAnswer, PollBlock, PostAttribution, RowsLayout, TextBlock, VideoBlock,
+    DisplayModeType, FormatType, ImageBlock, InlineFormat, LayoutBlock, LinkBlock, MediaObject,
+    PaywallBlock, PaywallSubtype, PollAnswer, PollBlock, PostAttribution, RowsLayout, TextBlock,
+    TextSubtype, VideoBlock,
 };
 use serde_json::{Value, json};
 
@@ -22,10 +23,10 @@ fn block(block: impl Into<ContentBlock>) -> Value {
 #[test]
 fn text_blocks() {
     let text = TextBlock::new("a list item by staff")
-        .subtype("unordered-list-item")
+        .subtype(TextSubtype::UnorderedListItem)
         .indent_level(1)
         .formatting(vec![
-            InlineFormat::new(0..1, "bold"),
+            InlineFormat::new(0..1, FormatType::Bold),
             InlineFormat::link(2..6, "https://example.com"),
             InlineFormat::color(7..11, "#ff492f"),
             InlineFormat::mention(15..20, BlogReference::new("t:abc")),
@@ -183,7 +184,7 @@ fn paywalls_and_polls() {
 #[test]
 fn layouts() {
     let rows: LayoutBlock = RowsLayout::new(vec![
-        DisplayBlock::new(vec![0, 1]).mode(DisplayMode::new("carousel")),
+        DisplayBlock::new(vec![0, 1]).mode(DisplayMode::new(DisplayModeType::Carousel)),
         DisplayBlock::new(vec![2]),
     ])
     .truncate_after(1)

@@ -1,5 +1,6 @@
 //! User-related API endpoints
 
+use crate::handlers::blog::PostType;
 use crate::models::{Link, Links, PostId};
 use crate::page::NextPage;
 use crate::path::api_path;
@@ -122,6 +123,7 @@ impl Users {
     ///
     /// ```no_run
     /// # use crabrave::Crabrave;
+    /// # use crabrave::handlers::blog::PostType;
     /// # async fn example() -> Result<(), crabrave::CrabError> {
     /// # let crab = Crabrave::builder()
     /// #     .consumer_key("key")
@@ -131,7 +133,7 @@ impl Users {
     /// let posts = crab.users()
     ///     .dashboard()
     ///     .limit(20)
-    ///     .post_type("photo")
+    ///     .post_type(PostType::Photo)
     ///     .send()
     ///     .await?;
     ///
@@ -666,7 +668,7 @@ struct DashboardQuery {
 
     /// Filter by post type (text, photo, quote, link, chat, audio, video)
     #[serde(skip_serializing_if = "Option::is_none", rename = "type")]
-    post_type: Option<String>,
+    post_type: Option<PostType>,
 
     /// Return posts after this ID
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -715,9 +717,9 @@ impl DashboardBuilder {
         self
     }
 
-    /// Filters posts by type (text, photo, quote, link, chat, audio, video)
-    pub fn post_type(mut self, post_type: impl Into<String>) -> Self {
-        self.query.post_type = Some(post_type.into());
+    /// Filters posts by type
+    pub fn post_type(mut self, post_type: PostType) -> Self {
+        self.query.post_type = Some(post_type);
         self
     }
 
@@ -954,13 +956,13 @@ mod tests {
         let builder = DashboardBuilder::new(client)
             .limit(10)
             .offset(20)
-            .post_type("photo")
+            .post_type(PostType::Photo)
             .reblog_info(true)
             .notes_info(false);
 
         assert_eq!(builder.query.limit, Some(10));
         assert_eq!(builder.query.offset, Some(20));
-        assert_eq!(builder.query.post_type, Some("photo".to_string()));
+        assert_eq!(builder.query.post_type, Some(PostType::Photo));
         assert_eq!(builder.query.reblog_info, Some(true));
         assert_eq!(builder.query.notes_info, Some(false));
     }

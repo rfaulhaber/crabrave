@@ -37,6 +37,7 @@
 //! # }
 //! ```
 
+use crate::handlers::blog::PostState;
 use crate::models::PostId;
 use crate::path::api_path;
 use crate::{
@@ -119,7 +120,7 @@ pub struct CreatePostBuilder {
     content: Vec<ContentBlock>,
     layout: Option<Vec<LayoutBlock>>,
     tags: Vec<String>,
-    state: Option<String>,
+    state: Option<PostState>,
     slug: Option<String>,
     publish_on: Option<String>,
     date: Option<String>,
@@ -166,9 +167,9 @@ impl CreatePostBuilder {
         self
     }
 
-    /// Sets the post state ("published", "draft", "queue", "private")
-    pub fn state(mut self, state: impl Into<String>) -> Self {
-        self.state = Some(state.into());
+    /// Sets the post state
+    pub fn state(mut self, state: PostState) -> Self {
+        self.state = Some(state);
         self
     }
 
@@ -180,7 +181,7 @@ impl CreatePostBuilder {
 
     /// Sets the exact future date and time (ISO 8601) to publish the post
     ///
-    /// Ignored unless `state` is set to `"queue"`.
+    /// Ignored unless the state is [`PostState::Queue`].
     pub fn publish_on(mut self, publish_on: impl Into<String>) -> Self {
         self.publish_on = Some(publish_on.into());
         self
@@ -429,7 +430,7 @@ pub struct EditPostBuilder {
     content: Option<Vec<ContentBlock>>,
     layout: Option<Vec<LayoutBlock>>,
     tags: Option<Vec<String>>,
-    state: Option<String>,
+    state: Option<PostState>,
     slug: Option<String>,
     publish_on: Option<String>,
     date: Option<String>,
@@ -477,9 +478,9 @@ impl EditPostBuilder {
         self
     }
 
-    /// Sets the post state ("published", "draft", "queue", "private")
-    pub fn state(mut self, state: impl Into<String>) -> Self {
-        self.state = Some(state.into());
+    /// Sets the post state
+    pub fn state(mut self, state: PostState) -> Self {
+        self.state = Some(state);
         self
     }
 
@@ -491,7 +492,7 @@ impl EditPostBuilder {
 
     /// Sets the exact future date and time (ISO 8601) to publish the post
     ///
-    /// Ignored unless `state` is set to `"queue"`. If you're editing a
+    /// Ignored unless the state is [`PostState::Queue`]. If you're editing a
     /// scheduled post, resend its existing `publish_on` value here — leaving
     /// it out drops the schedule.
     pub fn publish_on(mut self, publish_on: impl Into<String>) -> Self {
@@ -659,7 +660,7 @@ pub struct ReblogBuilder {
     content: Option<Vec<ContentBlock>>,
     layout: Option<Vec<LayoutBlock>>,
     tags: Vec<String>,
-    state: Option<String>,
+    state: Option<PostState>,
 }
 
 impl ReblogBuilder {
@@ -719,9 +720,9 @@ impl ReblogBuilder {
         self
     }
 
-    /// Sets the post state ("published", "draft", "queue", "private")
-    pub fn state(mut self, state: impl Into<String>) -> Self {
-        self.state = Some(state.into());
+    /// Sets the post state
+    pub fn state(mut self, state: PostState) -> Self {
+        self.state = Some(state);
         self
     }
 
@@ -778,7 +779,7 @@ mod tests {
         let builder = EditPostBuilder::new(client, blog, "123456".into())
             .add_block(crate::npf::ContentBlock::text("Updated content"))
             .tags(vec!["updated", "edited"])
-            .state("published");
+            .state(PostState::Published);
 
         assert_eq!(builder.id, "123456");
         assert!(builder.content.is_some());
@@ -787,7 +788,7 @@ mod tests {
             builder.tags,
             Some(vec!["updated".to_string(), "edited".to_string()])
         );
-        assert_eq!(builder.state, Some("published".to_string()));
+        assert_eq!(builder.state, Some(PostState::Published));
     }
 
     #[test]
@@ -808,7 +809,7 @@ mod tests {
         )
         .comment("Great post!")
         .tags(vec!["reblog", "interesting"])
-        .state("published");
+        .state(PostState::Published);
 
         assert_eq!(builder.parent_tumblelog_uuid, "parent-uuid");
         assert_eq!(builder.id, "123456");
@@ -818,7 +819,7 @@ mod tests {
             Some([ContentBlock::Text(block)]) if block.text == "Great post!"
         ));
         assert_eq!(builder.tags, vec!["reblog", "interesting"]);
-        assert_eq!(builder.state, Some("published".to_string()));
+        assert_eq!(builder.state, Some(PostState::Published));
     }
 
     #[test]
