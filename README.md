@@ -49,25 +49,29 @@ async fn main() -> Result<(), crabrave::CrabError> {
 ## OAuth2 Flow
 
 ```rust,no_run
-use crabrave::Crabrave;
-use crabrave::oauth::{OAuth2Config, OAuthScope};
+use crabrave::oauth::{OAuth2Config, OAuthScope, callback_code};
+use crabrave::{CrabError, Crabrave};
 
-async fn authenticate() -> Result<Crabrave, crabrave::CrabError> {
-    // 1. Generate authorization URL
-    let config = OAuth2Config::new(
+fn config() -> Result<OAuth2Config, CrabError> {
+    OAuth2Config::new(
         "consumer_key",
         "consumer_secret",
         "http://localhost:8080/callback",
         vec![OAuthScope::Basic],
-    )?;
-    let (auth_url, csrf_token) = config.authorize_url();
+    )
+}
 
-    // 2. Direct user to auth_url, receive code in callback
+// 1. Send the user to auth_url, and store csrf_token until they come back
+fn start_login() -> Result<(String, String), CrabError> {
+    let (auth_url, csrf_token) = config()?.authorize_url();
+    Ok((auth_url, csrf_token))
+}
 
-    // 3. Exchange code for token
-    let token = config.exchange_code("authorization_code").await?;
+// 2. When Tumblr redirects them to your callback URL, check it and get a token
+async fn finish_login(callback_url: &str, csrf_token: &str) -> Result<Crabrave, CrabError> {
+    let code = callback_code(callback_url, csrf_token)?;
+    let token = config()?.exchange_code(code).await?;
 
-    // 4. Use token with client
     Crabrave::builder()
         .consumer_key("consumer_key")
         .consumer_secret("consumer_secret")
@@ -75,6 +79,8 @@ async fn authenticate() -> Result<Crabrave, crabrave::CrabError> {
         .build()
 }
 ```
+
+`callback_code` returns `CrabError::OAuth` if the user declined, and `CrabError::OAuthStateMismatch` if the callback doesn't belong to the login you started.
 
 ## Creating Posts
 

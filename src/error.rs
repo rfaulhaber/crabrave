@@ -47,7 +47,9 @@ pub enum CrabError {
         retry_after: Option<u64>,
     },
 
-    /// Tumblr rejected a request for an OAuth token
+    /// Tumblr rejected a login or a request for an OAuth token
+    ///
+    /// The `error` code `access_denied` means that the user declined.
     ///
     /// The `error` code `invalid_grant` means that the authorization code or
     /// refresh token is invalid, expired or revoked, so the user has to
@@ -64,6 +66,13 @@ pub enum CrabError {
         /// Explanation of the error, if Tumblr sent one
         description: Option<String>,
     },
+
+    /// A login callback doesn't have the state that the login was started with
+    ///
+    /// The callback may be forged, so its code must not be used. Start the
+    /// login again.
+    #[error("The state of the login callback is not the expected one")]
+    OAuthStateMismatch,
 
     /// JSON serialization/deserialization error
     #[error("Serialization error: {0}")]

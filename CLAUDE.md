@@ -129,6 +129,7 @@ The project uses a modular structure with the main library in `lib.rs` and speci
 **OAuth Module** (`oauth.rs`)
 - `OAuth2Config` for managing OAuth2 authentication flow
 - Authorization URL generation with CSRF token
+- `callback_code` reads the login callback: it reports a declined login, checks the state and returns the code
 - Token exchange functionality
 - Uses oauth2 crate for standard OAuth2 flows
 

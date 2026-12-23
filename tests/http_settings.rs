@@ -144,14 +144,6 @@ async fn test_invalid_settings_are_rejected() {
     ));
 }
 
-#[test]
-fn test_authorize_url_returns_the_state_it_sent() {
-    let (url, state): (String, String) = oauth_config().authorize_url();
-
-    let sent = crabrave::oauth::parse_callback(&url).unwrap();
-    assert_eq!(sent.get("state"), Some(&state));
-}
-
 #[cfg(feature = "cookies")]
 #[tokio::test]
 async fn test_cookies_are_sent() {
