@@ -162,8 +162,9 @@ crab.blogs("staff").posts()
     .send()
     .await?
 
-// Avatar (returns URL or binary data depending on auth)
-crab.blogs("staff").avatar(Some(128)).await?
+// Avatar, as a URL or as an image with its MIME type
+crab.blogs("staff").avatar_url(AvatarSize::Px128).await?
+crab.blogs("staff").avatar(AvatarSize::Px128).await?
 
 // Followers and following
 crab.blogs("staff").followers().limit(20).send().await?

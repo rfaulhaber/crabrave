@@ -79,50 +79,53 @@ impl Blogs {
         Ok(response.blog)
     }
 
-    /// Gets the blog's avatar
-    ///
-    /// Tumblr redirects this endpoint to the stored image and the client
-    /// follows the redirect, so the result is normally
-    /// [`AvatarResponse::ImageData`]. [`AvatarResponse::ImageUrl`] is returned
-    /// only if the API answers with JSON instead.
-    ///
-    /// # Arguments
-    ///
-    /// * `size` - Optional size for the avatar (16, 24, 30, 40, 48, 64, 96, 128, 512)
+    /// Gets the URL of the blog's avatar
     ///
     /// # Example
     ///
     /// ```no_run
     /// # use crabrave::Crabrave;
-    /// # use crabrave::handlers::blog::AvatarResponse;
-    /// # async fn example() -> Result<(), crabrave::CrabError> {
-    /// # let crab = Crabrave::builder().consumer_key("key").build()?;
-    /// let avatar = crab.blogs("staff").avatar(Some(128)).await?;
-    /// match avatar {
-    ///     AvatarResponse::ImageUrl { avatar_url } => println!("Avatar URL: {}", avatar_url),
-    ///     AvatarResponse::ImageData(data) => println!("Got {} bytes of image data", data.len()),
-    ///     _ => {}
-    /// }
+    /// use crabrave::handlers::blog::AvatarSize;
+    ///
+    /// # async fn example(crab: Crabrave) -> Result<(), crabrave::CrabError> {
+    /// let url = crab.blogs("staff").avatar_url(AvatarSize::Px128).await?;
+    /// println!("{url}");
     /// # Ok(())
     /// # }
     /// ```
     ///
     /// # Errors
     ///
-    /// Returns [`CrabError::Api`](crate::CrabError::Api) with the HTTP status
-    /// for any non-2xx response, whatever its content type.
-    pub async fn avatar(&self, size: Option<u16>) -> CrabResult<AvatarResponse> {
-        let path = if let Some(size) = size {
-            api_path(&[
-                "blog",
-                self.identifier.as_str(),
-                "avatar",
-                &size.to_string(),
-            ])?
-        } else {
-            api_path(&["blog", self.identifier.as_str(), "avatar"])?
-        };
-        self.client.get_avatar(&path).await
+    /// Returns an error if the blog doesn't exist or the request fails.
+    pub async fn avatar_url(&self, size: AvatarSize) -> CrabResult<String> {
+        self.client.get_avatar_url(&self.avatar_path(size)?).await
+    }
+
+    /// Downloads the blog's avatar
+    ///
+    /// # Example
+    ///
+    /// ```no_run
+    /// # use crabrave::Crabrave;
+    /// use crabrave::handlers::blog::AvatarSize;
+    ///
+    /// # async fn example(crab: Crabrave) -> Result<(), crabrave::CrabError> {
+    /// let avatar = crab.blogs("staff").avatar(AvatarSize::Px128).await?;
+    /// println!("{} bytes of {}", avatar.bytes.len(), avatar.content_type);
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the blog doesn't exist or the request fails.
+    pub async fn avatar(&self, size: AvatarSize) -> CrabResult<Avatar> {
+        self.client.get_avatar(&self.avatar_path(size)?).await
+    }
+
+    fn avatar_path(&self, size: AvatarSize) -> CrabResult<String> {
+        let size = size.pixels().to_string();
+        api_path(&["blog", self.identifier.as_str(), "avatar", &size])
     }
 
     pub fn blocks(&self) -> BlocksBuilder {
@@ -747,17 +750,56 @@ impl Blogs {
     }
 }
 
-/// Response from the avatar endpoint
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// A downloaded avatar
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum AvatarResponse {
-    ImageData(Vec<u8>),
-    ImageUrl { avatar_url: String },
+pub struct Avatar {
+    /// MIME type of the image, such as `image/png`
+    pub content_type: String,
+    /// The image file
+    pub bytes: Vec<u8>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-pub(crate) struct AvatarResponseUrl {
-    pub avatar_url: String,
+/// Width and height of an avatar, limited to the sizes that Tumblr offers
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum AvatarSize {
+    /// 16 pixels
+    Px16,
+    /// 24 pixels
+    Px24,
+    /// 30 pixels
+    Px30,
+    /// 40 pixels
+    Px40,
+    /// 48 pixels
+    Px48,
+    /// 64 pixels, which is Tumblr's default
+    #[default]
+    Px64,
+    /// 96 pixels
+    Px96,
+    /// 128 pixels
+    Px128,
+    /// 512 pixels
+    Px512,
+}
+
+impl AvatarSize {
+    /// Returns the width and height in pixels
+    pub fn pixels(self) -> u16 {
+        match self {
+            Self::Px16 => 16,
+            Self::Px24 => 24,
+            Self::Px30 => 30,
+            Self::Px40 => 40,
+            Self::Px48 => 48,
+            Self::Px64 => 64,
+            Self::Px96 => 96,
+            Self::Px128 => 128,
+            Self::Px512 => 512,
+        }
+    }
 }
 
 text_enum! {

@@ -23,7 +23,7 @@
 )]
 
 use crabrave::Crabrave;
-use crabrave::handlers::blog::AvatarResponse;
+use crabrave::handlers::blog::AvatarSize;
 
 fn credential(key: &str) -> Option<String> {
     if let Ok(v) = std::env::var(key)
@@ -139,16 +139,12 @@ async fn live_avatar() {
     let Some((crab, blog)) = live_client() else {
         return;
     };
-    match crab
-        .blogs(blog.as_str())
-        .avatar(Some(128))
-        .await
-        .expect("avatar failed")
-    {
-        AvatarResponse::ImageData(bytes) => assert!(!bytes.is_empty()),
-        AvatarResponse::ImageUrl { avatar_url } => assert!(avatar_url.starts_with("http")),
-        other => panic!("unexpected avatar response: {other:?}"),
-    }
+    let blog = crab.blogs(blog.as_str());
+    let url = blog.avatar_url(AvatarSize::Px128).await;
+    assert!(url.expect("avatar_url failed").starts_with("https://"));
+    let avatar = blog.avatar(AvatarSize::Px128).await.expect("avatar failed");
+    assert!(avatar.content_type.starts_with("image/"));
+    assert!(!avatar.bytes.is_empty());
 }
 
 #[tokio::test]
