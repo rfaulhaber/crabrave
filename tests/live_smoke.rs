@@ -61,8 +61,8 @@ async fn live_user_info() {
         return;
     };
     let info = crab.users().info().await.expect("user info failed");
-    assert!(!info.user.name.is_empty());
-    assert!(!info.user.blogs.is_empty());
+    assert!(!info.name.is_empty());
+    assert!(!info.blogs.is_empty());
 }
 
 #[tokio::test]
@@ -83,7 +83,7 @@ async fn live_blog_info() {
         .info()
         .await
         .expect("blog info failed");
-    assert_eq!(info.blog.name, blog);
+    assert_eq!(info.name, blog);
 }
 
 #[tokio::test]

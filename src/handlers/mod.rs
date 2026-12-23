@@ -10,7 +10,6 @@ pub mod user;
 
 pub use blog::Blogs;
 pub use communities::Communities;
-pub use tagged::Tagged;
 pub use user::Users;
 
 use crate::{CrabError, CrabResult};

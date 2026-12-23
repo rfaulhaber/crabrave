@@ -29,8 +29,8 @@ use std::collections::BTreeMap;
 ///     .build()?;
 ///
 /// // Get user information
-/// let user_info = crab.users().info().await?;
-/// println!("User: {}", user_info.user.name);
+/// let user = crab.users().info().await?;
+/// println!("User: {}", user.name);
 ///
 /// // Get dashboard
 /// let dashboard = crab.users().dashboard().limit(10).send().await?;
@@ -60,10 +60,10 @@ impl Users {
     /// #     .consumer_secret("secret")
     /// #     .access_token("token")
     /// #     .build()?;
-    /// let info = crab.users().info().await?;
-    /// println!("Username: {}", info.user.name);
-    /// println!("Following: {}", info.user.following);
-    /// println!("Likes: {}", info.user.likes);
+    /// let user = crab.users().info().await?;
+    /// println!("Username: {}", user.name);
+    /// println!("Following: {}", user.following);
+    /// println!("Likes: {}", user.likes);
     /// # Ok(())
     /// # }
     /// ```
@@ -74,8 +74,14 @@ impl Users {
     /// - Authentication is invalid
     /// - Network request fails
     /// - API returns an error
-    pub async fn info(&self) -> CrabResult<UserInfo> {
-        self.client.get_path("user/info").await
+    pub async fn info(&self) -> CrabResult<User> {
+        #[derive(Deserialize)]
+        struct InfoResponse {
+            user: User,
+        }
+
+        let response: InfoResponse = self.client.get_path("user/info").await?;
+        Ok(response.user)
     }
 
     /// Gets the authenticated user's rate limits
@@ -95,10 +101,10 @@ impl Users {
     /// #     .build()?;
     /// let limits = crab.users().limits().await?;
     ///
-    /// if let Some(posts) = &limits.user.posts {
+    /// if let Some(posts) = &limits.posts {
     ///     println!("Posts remaining: {}/{}", posts.remaining, posts.limit);
     /// }
-    /// if let Some(photos) = &limits.user.photos {
+    /// if let Some(photos) = &limits.photos {
     ///     println!("Photos remaining: {}/{}", photos.remaining, photos.limit);
     /// }
     /// # Ok(())
@@ -111,8 +117,14 @@ impl Users {
     /// - Authentication is invalid
     /// - Network request fails
     /// - API returns an error
-    pub async fn limits(&self) -> CrabResult<UserLimitsResponse> {
-        self.client.get_path("user/limits").await
+    pub async fn limits(&self) -> CrabResult<UserLimits> {
+        #[derive(Deserialize)]
+        struct LimitsResponse {
+            user: UserLimits,
+        }
+
+        let response: LimitsResponse = self.client.get_path("user/limits").await?;
+        Ok(response.user)
     }
 
     /// Gets posts from the user's dashboard
@@ -555,22 +567,6 @@ impl Users {
     pub async fn joined_communities(&self) -> CrabResult<JoinedCommunitiesResponse> {
         self.client.get_path("communities").await
     }
-}
-
-/// Response from the user info endpoint
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct UserInfo {
-    /// User information
-    pub user: User,
-}
-
-/// Response from the user limits endpoint
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct UserLimitsResponse {
-    /// User limit information
-    pub user: UserLimits,
 }
 
 /// Response from the joined communities endpoint

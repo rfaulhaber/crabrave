@@ -37,7 +37,7 @@ async fn test_user_limits_full_response() {
     let result = client.users().limits().await;
 
     assert!(result.is_ok(), "Failed with: {:?}", result);
-    let limits = result.unwrap().user;
+    let limits = result.unwrap();
 
     assert!(limits.blogs.is_some());
     assert!(limits.posts.is_some());
