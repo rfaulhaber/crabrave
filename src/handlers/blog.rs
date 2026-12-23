@@ -1,5 +1,6 @@
 //! Blog-related API endpoints
 
+use super::comma_list;
 use crate::models::{Link, Links, PostId};
 use crate::page::NextPage;
 use crate::path::api_path;
@@ -147,13 +148,20 @@ impl Blogs {
             .await
     }
 
-    pub async fn bulk_block(&self, blogs: Vec<impl Into<String>>, force: bool) -> CrabResult<()> {
+    /// Blocks several blogs at once
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CrabError::InvalidParameter`] if a blog identifier contains a
+    /// comma, or an error if the request fails.
+    pub async fn bulk_block(
+        &self,
+        blogs: impl IntoIterator<Item = impl Into<String>>,
+        force: bool,
+    ) -> CrabResult<()> {
         let path = api_path(&["blog", self.identifier.as_str(), "blocks", "bulk"])?;
-        let blogs_str = blogs
-            .into_iter()
-            .map(|b| b.into())
-            .collect::<Vec<String>>()
-            .join(",");
+        let blogs: Vec<String> = blogs.into_iter().map(Into::into).collect();
+        let blogs_str = comma_list("blog identifier", &blogs)?;
 
         self.client
             .post_json(
@@ -1676,8 +1684,8 @@ impl NotificationsBuilder {
     /// an artifact of the encoding rather than the filter itself — the
     /// indexed form correctly restricts the results (verified empirically
     /// 2026-07-31).
-    pub fn types(mut self, types: Vec<NotificationType>) -> Self {
-        self.query.types = Some(types.iter().map(|t| t.to_string()).collect());
+    pub fn types(mut self, types: impl IntoIterator<Item = NotificationType>) -> Self {
+        self.query.types = Some(types.into_iter().map(|t| t.to_string()).collect());
         self
     }
 
@@ -1687,7 +1695,7 @@ impl NotificationsBuilder {
     /// wire as indexed keys (`omit_post_ids[0]=…&omit_post_ids[1]=…`, …) —
     /// Tumblr silently ignores the comma-joined form (verified empirically
     /// 2026-07-31).
-    pub fn omit_post_ids(mut self, post_ids: Vec<impl Into<PostId>>) -> Self {
+    pub fn omit_post_ids(mut self, post_ids: impl IntoIterator<Item = impl Into<PostId>>) -> Self {
         self.query.omit_post_ids = Some(post_ids.into_iter().map(|id| id.into().into()).collect());
         self
     }

@@ -162,10 +162,6 @@ impl MediaUploads {
         self.sources.push((identifier, source));
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
-        self.sources.is_empty()
-    }
-
     pub(crate) fn contains(&self, identifier: &str) -> bool {
         self.sources.iter().any(|(id, _)| id == identifier)
     }

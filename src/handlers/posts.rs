@@ -37,22 +37,16 @@
 //! # }
 //! ```
 
+use super::comma_list;
 use crate::handlers::blog::PostState;
 use crate::models::PostId;
 use crate::path::api_path;
 use crate::{
-    BlogIdentifier, CrabResult, Crabrave,
+    BlogIdentifier, CrabError, CrabResult, Crabrave,
     media::{MediaSource, MediaUploads},
     npf::{AudioBlock, ContentBlock, ImageBlock, LayoutBlock, MediaObject, VideoBlock},
 };
 use serde::{Deserialize, Serialize};
-
-/// Describes an upload to the block that shows it.
-fn upload_object(identifier: &str, source: &MediaSource) -> MediaObject {
-    let mut media = MediaObject::upload(identifier);
-    media.media_type = source.mime_type().map(str::to_owned);
-    media
-}
 
 /// Response from deleting a post
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -83,14 +77,213 @@ pub struct MuteResponse {
     pub mute_end_timestamp: i64,
 }
 
+/// Describes an upload to the block that shows it.
+fn upload_object(identifier: &str, source: &MediaSource) -> MediaObject {
+    let mut media = MediaObject::upload(identifier);
+    media.media_type = source.mime_type().map(str::to_owned);
+    media
+}
+
+/// The post that a reblog adds to
+#[derive(Debug, Serialize)]
+struct ReblogParent {
+    parent_tumblelog_uuid: String,
+    parent_post_id: PostId,
+    reblog_key: String,
+}
+
+/// Body shared by the requests that create, edit and reblog posts
+#[derive(Debug, Default, Serialize)]
+struct PostBody {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    content: Option<Vec<ContentBlock>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    layout: Option<Vec<LayoutBlock>>,
+    /// Added by [`into_request`](Self::into_request), which can reject them.
+    #[serde(skip)]
+    tags: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    state: Option<PostState>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    slug: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    publish_on: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    date: Option<String>,
+    #[serde(flatten)]
+    reblog: Option<ReblogParent>,
+    #[serde(skip)]
+    uploads: MediaUploads,
+}
+
+impl PostBody {
+    fn push(&mut self, block: ContentBlock) {
+        self.content.get_or_insert_with(Vec::new).push(block);
+    }
+
+    /// Attaches a source, and adds the block that `block` makes for it.
+    fn upload(&mut self, source: MediaSource, block: impl FnOnce(MediaObject) -> ContentBlock) {
+        let identifier = self.uploads.generate_identifier();
+        self.push(block(upload_object(&identifier, &source)));
+        self.uploads.insert(identifier, source);
+    }
+
+    /// Returns the JSON to send and the files to upload with it.
+    fn into_request(self) -> CrabResult<(serde_json::Value, Vec<(String, MediaSource)>)> {
+        let mut json = serde_json::to_value(&self).map_err(|e| {
+            CrabError::InvalidRequest(format!("failed to serialize request body: {e}"))
+        })?;
+        if let Some(tags) = &self.tags {
+            json["tags"] = comma_list("tag", tags)?.into();
+        }
+        let uploads = self.uploads.into_parts(&json["content"])?;
+        Ok((json, uploads))
+    }
+
+    /// Sends the body as a new post, which may be a reblog.
+    async fn create(
+        mut self,
+        client: &Crabrave,
+        blog: &BlogIdentifier,
+    ) -> CrabResult<CreatePostResponse> {
+        // An empty list clears the tags of an existing post. A new one has none.
+        self.tags = self.tags.filter(|tags| !tags.is_empty());
+
+        let path = api_path(&["blog", blog.as_str(), "posts"])?;
+        let (json, uploads) = self.into_request()?;
+        if uploads.is_empty() {
+            client.post_json(&path, &json).await
+        } else {
+            client.post_multipart(&path, &json, uploads).await
+        }
+    }
+}
+
+/// Defines the setters that all the post builders have.
+///
+/// Attributes given after the builder's name are added to `publish_on`.
+macro_rules! post_setters {
+    ($builder:ident $(, $(#[$publish_on_meta:meta])+)?) => {
+        impl $builder {
+            /// Sets the content blocks, replacing any that were already added
+            pub fn content(mut self, content: impl IntoIterator<Item = ContentBlock>) -> Self {
+                self.body.content = Some(content.into_iter().collect());
+                self
+            }
+
+            /// Adds a single content block
+            pub fn add_block(mut self, block: impl Into<ContentBlock>) -> Self {
+                self.body.push(block.into());
+                self
+            }
+
+            /// Sets the layout for the content blocks
+            pub fn layout(mut self, layout: impl IntoIterator<Item = LayoutBlock>) -> Self {
+                self.body.layout = Some(layout.into_iter().collect());
+                self
+            }
+
+            /// Sets the tags, which can't contain commas
+            pub fn tags(mut self, tags: impl IntoIterator<Item = impl Into<String>>) -> Self {
+                self.body.tags = Some(tags.into_iter().map(Into::into).collect());
+                self
+            }
+
+            /// Sets the post state
+            pub fn state(mut self, state: PostState) -> Self {
+                self.body.state = Some(state);
+                self
+            }
+
+            /// Sets a custom URL slug for the post
+            pub fn slug(mut self, slug: impl Into<String>) -> Self {
+                self.body.slug = Some(slug.into());
+                self
+            }
+
+            /// Sets the exact future date and time (ISO 8601) to publish the post
+            ///
+            /// Ignored unless the state is [`PostState::Queue`].
+            $($(#[$publish_on_meta])+)?
+            pub fn publish_on(mut self, publish_on: impl Into<String>) -> Self {
+                self.body.publish_on = Some(publish_on.into());
+                self
+            }
+
+            /// Backdates the post to an exact date and time in the past (ISO 8601)
+            ///
+            /// This backdating does not affect when the post shows up in the Dashboard.
+            pub fn date(mut self, date: impl Into<String>) -> Self {
+                self.body.date = Some(date.into());
+                self
+            }
+
+            /// Adds an image to upload, and a block that shows it
+            pub fn add_image(mut self, source: MediaSource) -> Self {
+                self.body.upload(source, |media| ImageBlock::new(media).into());
+                self
+            }
+
+            /// Adds an audio file to upload, and a block that plays it
+            pub fn add_audio(mut self, source: MediaSource) -> Self {
+                self.body.upload(source, |media| AudioBlock::native(media).into());
+                self
+            }
+
+            /// Adds a file to upload, for a block that you add yourself
+            ///
+            /// This is for blocks with more than a file, such as an image with
+            /// alt text. `identifier` must match the block's
+            /// [`MediaObject::upload`], and each upload needs its own. `json`
+            /// is reserved, and so are spaces, non-ASCII characters and any of
+            /// ``"#<>`?{}/%``.
+            ///
+            /// # Example
+            ///
+            /// ```no_run
+            /// # use crabrave::Crabrave;
+            /// # async fn example(crab: Crabrave) -> Result<(), crabrave::CrabError> {
+            /// use crabrave::media::MediaSource;
+            /// use crabrave::npf::{ImageBlock, MediaObject};
+            ///
+            /// crab.blogs("my-blog")
+            ///     .create_post()
+            ///     .add_block(ImageBlock::new(MediaObject::upload("cat")).alt_text("A cat"))
+            ///     .media_source("cat", MediaSource::from_path("/path/to/cat.jpg")?)
+            ///     .send()
+            ///     .await?;
+            /// # Ok(())
+            /// # }
+            /// ```
+            pub fn media_source(
+                mut self,
+                identifier: impl Into<String>,
+                source: MediaSource,
+            ) -> Self {
+                self.body.uploads.insert(identifier.into(), source);
+                self
+            }
+        }
+    };
+}
+
+post_setters!(CreatePostBuilder);
+post_setters!(
+    EditPostBuilder,
+    ///
+    /// If you're editing a scheduled post, resend its existing `publish_on`
+    /// value here. Leaving it out drops the schedule.
+);
+post_setters!(ReblogBuilder);
+
 /// Builder for creating an NPF (Neue Post Format) post
 ///
 /// NPF allows creating rich, structured posts with content blocks.
 ///
 /// # Media Uploads
 ///
-/// To upload images or videos, use the `media_source()` method to associate
-/// media files with identifiers referenced in your content blocks.
+/// [`add_image`](Self::add_image), [`add_video`](Self::add_video) and
+/// [`add_audio`](Self::add_audio) upload a file and add a block for it.
 ///
 /// # Example
 ///
@@ -108,7 +301,7 @@ pub struct MuteResponse {
 /// let post = crab.blogs("my-blog")
 ///     .create_post()
 ///     .add_image(MediaSource::from_path("/path/to/image.jpg")?)
-///     .tags(vec!["photography"])
+///     .tags(["photography"])
 ///     .send()
 ///     .await?;
 /// # Ok(())
@@ -117,14 +310,7 @@ pub struct MuteResponse {
 pub struct CreatePostBuilder {
     client: Crabrave,
     blog: BlogIdentifier,
-    content: Vec<ContentBlock>,
-    layout: Option<Vec<LayoutBlock>>,
-    tags: Vec<String>,
-    state: Option<PostState>,
-    slug: Option<String>,
-    publish_on: Option<String>,
-    date: Option<String>,
-    media_sources: MediaUploads,
+    body: PostBody,
 }
 
 impl CreatePostBuilder {
@@ -132,219 +318,17 @@ impl CreatePostBuilder {
         Self {
             client,
             blog,
-            content: Vec::new(),
-            layout: None,
-            tags: Vec::new(),
-            state: None,
-            slug: None,
-            publish_on: None,
-            date: None,
-            media_sources: MediaUploads::default(),
+            body: PostBody {
+                content: Some(Vec::new()),
+                ..PostBody::default()
+            },
         }
     }
 
-    /// Sets the content blocks for the post
-    pub fn content(mut self, content: Vec<ContentBlock>) -> Self {
-        self.content = content;
-        self
-    }
-
-    /// Adds a single content block to the post
-    pub fn add_block(mut self, block: impl Into<ContentBlock>) -> Self {
-        self.content.push(block.into());
-        self
-    }
-
-    /// Sets the layout for the content blocks
-    pub fn layout(mut self, layout: Vec<LayoutBlock>) -> Self {
-        self.layout = Some(layout);
-        self
-    }
-
-    /// Sets the tags for the post
-    pub fn tags(mut self, tags: Vec<impl Into<String>>) -> Self {
-        self.tags = tags.into_iter().map(|t| t.into()).collect();
-        self
-    }
-
-    /// Sets the post state
-    pub fn state(mut self, state: PostState) -> Self {
-        self.state = Some(state);
-        self
-    }
-
-    /// Sets a custom URL slug for the post
-    pub fn slug(mut self, slug: impl Into<String>) -> Self {
-        self.slug = Some(slug.into());
-        self
-    }
-
-    /// Sets the exact future date and time (ISO 8601) to publish the post
-    ///
-    /// Ignored unless the state is [`PostState::Queue`].
-    pub fn publish_on(mut self, publish_on: impl Into<String>) -> Self {
-        self.publish_on = Some(publish_on.into());
-        self
-    }
-
-    /// Backdates the post to an exact date and time in the past (ISO 8601)
-    ///
-    /// This backdating does not affect when the post shows up in the Dashboard.
-    pub fn date(mut self, date: impl Into<String>) -> Self {
-        self.date = Some(date.into());
-        self
-    }
-
-    /// Adds media to upload with an explicit identifier
-    ///
-    /// The identifier must match the one used in your content blocks' MediaObject,
-    /// and each upload needs its own. `json` is reserved, and so are spaces,
-    /// non-ASCII characters and any of ``"#<>`?{}/%``.
-    /// For most cases, consider using `add_image()` or `add_video()` which
-    /// auto-generate identifiers.
-    ///
-    /// # Arguments
-    ///
-    /// * `identifier` - Unique identifier to link media to content blocks
-    /// * `source` - Media source (file path or bytes)
-    ///
-    /// # Example
-    ///
-    /// ```no_run
-    /// # use crabrave::Crabrave;
-    /// # use crabrave::npf::ContentBlock;
-    /// # use crabrave::media::MediaSource;
-    /// # async fn example() -> Result<(), crabrave::CrabError> {
-    /// # let crab = Crabrave::builder()
-    /// #     .consumer_key("key")
-    /// #     .consumer_secret("secret")
-    /// #     .access_token("token")
-    /// #     .build()?;
-    /// // Using add_image is simpler, but you can also use media_source for manual control
-    /// let post = crab.blogs("my-blog")
-    ///     .create_post()
-    ///     .add_image(MediaSource::from_path("/path/to/image.jpg")?)
-    ///     .send()
-    ///     .await?;
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub fn media_source(mut self, identifier: impl Into<String>, source: MediaSource) -> Self {
-        self.media_sources.insert(identifier.into(), source);
-        self
-    }
-
-    /// Adds an image to the post with auto-generated identifier
-    ///
-    /// This is a convenience method that automatically creates an image content
-    /// block and associates it with the media source.
-    ///
-    /// # Arguments
-    ///
-    /// * `source` - Media source for the image
-    ///
-    /// # Example
-    ///
-    /// ```no_run
-    /// # use crabrave::Crabrave;
-    /// # use crabrave::media::MediaSource;
-    /// # async fn example() -> Result<(), crabrave::CrabError> {
-    /// # let crab = Crabrave::builder()
-    /// #     .consumer_key("key")
-    /// #     .consumer_secret("secret")
-    /// #     .access_token("token")
-    /// #     .build()?;
-    /// // Simple image upload
-    /// let post = crab.blogs("my-blog")
-    ///     .create_post()
-    ///     .add_image(MediaSource::from_path("/path/to/photo.jpg")?)
-    ///     .send()
-    ///     .await?;
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub fn add_image(mut self, source: MediaSource) -> Self {
-        let identifier = self.media_sources.generate_identifier();
-        self.content
-            .push(ImageBlock::new(upload_object(&identifier, &source)).into());
-
-        self.media_sources.insert(identifier, source);
-        self
-    }
-
-    /// Adds a video to the post with auto-generated identifier
-    ///
-    /// This is a convenience method that automatically creates a video content
-    /// block and associates it with the media source.
-    ///
-    /// # Arguments
-    ///
-    /// * `source` - Media source for the video
-    ///
-    /// # Example
-    ///
-    /// ```no_run
-    /// # use crabrave::Crabrave;
-    /// # use crabrave::media::MediaSource;
-    /// # async fn example() -> Result<(), crabrave::CrabError> {
-    /// # let crab = Crabrave::builder()
-    /// #     .consumer_key("key")
-    /// #     .consumer_secret("secret")
-    /// #     .access_token("token")
-    /// #     .build()?;
-    /// // Simple video upload
-    /// let post = crab.blogs("my-blog")
-    ///     .create_post()
-    ///     .add_video(MediaSource::from_path("/path/to/video.mp4")?)
-    ///     .send()
-    ///     .await?;
-    /// # Ok(())
-    /// # }
-    /// ```
+    /// Adds a video to upload, and a block that plays it
     pub fn add_video(mut self, source: MediaSource) -> Self {
-        let identifier = self.media_sources.generate_identifier();
-        self.content
-            .push(VideoBlock::native(upload_object(&identifier, &source)).into());
-
-        self.media_sources.insert(identifier, source);
-        self
-    }
-
-    /// Adds an audio file to the post with auto-generated identifier
-    ///
-    /// This is a convenience method that automatically creates an audio content
-    /// block and associates it with the media source.
-    ///
-    /// # Arguments
-    ///
-    /// * `source` - Media source for the audio file
-    ///
-    /// # Example
-    ///
-    /// ```no_run
-    /// # use crabrave::Crabrave;
-    /// # use crabrave::media::MediaSource;
-    /// # async fn example() -> Result<(), crabrave::CrabError> {
-    /// # let crab = Crabrave::builder()
-    /// #     .consumer_key("key")
-    /// #     .consumer_secret("secret")
-    /// #     .access_token("token")
-    /// #     .build()?;
-    /// // Simple audio upload
-    /// let post = crab.blogs("my-blog")
-    ///     .create_post()
-    ///     .add_audio(MediaSource::from_path("/path/to/song.mp3")?)
-    ///     .send()
-    ///     .await?;
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub fn add_audio(mut self, source: MediaSource) -> Self {
-        let identifier = self.media_sources.generate_identifier();
-        self.content
-            .push(AudioBlock::native(upload_object(&identifier, &source)).into());
-
-        self.media_sources.insert(identifier, source);
+        self.body
+            .upload(source, |media| VideoBlock::native(media).into());
         self
     }
 
@@ -355,42 +339,12 @@ impl CreatePostBuilder {
     /// Returns an error if:
     /// - Authentication is invalid
     /// - Content blocks are empty
+    /// - A tag contains a comma
     /// - An upload's identifier is invalid, duplicated, or not used by a block
     /// - Network request fails
     /// - API returns an error
     pub async fn send(self) -> CrabResult<CreatePostResponse> {
-        let mut body = serde_json::json!({
-            "content": self.content,
-        });
-
-        if let Some(layout) = self.layout {
-            body["layout"] = serde_json::json!(layout);
-        }
-        if !self.tags.is_empty() {
-            body["tags"] = serde_json::json!(self.tags.join(","));
-        }
-        if let Some(state) = self.state {
-            body["state"] = serde_json::json!(state);
-        }
-        if let Some(slug) = self.slug {
-            body["slug"] = serde_json::json!(slug);
-        }
-        if let Some(publish_on) = self.publish_on {
-            body["publish_on"] = serde_json::json!(publish_on);
-        }
-        if let Some(date) = self.date {
-            body["date"] = serde_json::json!(date);
-        }
-
-        let path = api_path(&["blog", self.blog.as_str(), "posts"])?;
-
-        // Use multipart if there are media sources, otherwise use regular JSON POST
-        if self.media_sources.is_empty() {
-            self.client.post_json(&path, &body).await
-        } else {
-            let parts = self.media_sources.into_parts(&body["content"])?;
-            self.client.post_multipart(&path, &body, parts).await
-        }
+        self.body.create(&self.client, &self.blog).await
     }
 }
 
@@ -417,7 +371,7 @@ impl CreatePostBuilder {
 ///         ContentBlock::heading("Updated Title"),
 ///         ContentBlock::text("Updated content with NPF!"),
 ///     ])
-///     .tags(vec!["updated", "npf"])
+///     .tags(["updated", "npf"])
 ///     .send()
 ///     .await?;
 /// # Ok(())
@@ -427,14 +381,7 @@ pub struct EditPostBuilder {
     client: Crabrave,
     blog: BlogIdentifier,
     id: PostId,
-    content: Option<Vec<ContentBlock>>,
-    layout: Option<Vec<LayoutBlock>>,
-    tags: Option<Vec<String>>,
-    state: Option<PostState>,
-    slug: Option<String>,
-    publish_on: Option<String>,
-    date: Option<String>,
-    media_sources: MediaUploads,
+    body: PostBody,
 }
 
 impl EditPostBuilder {
@@ -443,119 +390,14 @@ impl EditPostBuilder {
             client,
             blog,
             id,
-            content: None,
-            layout: None,
-            tags: None,
-            state: None,
-            slug: None,
-            publish_on: None,
-            date: None,
-            media_sources: MediaUploads::default(),
+            body: PostBody::default(),
         }
     }
 
-    /// Sets the content blocks for the post (replaces existing content)
-    pub fn content(mut self, content: Vec<ContentBlock>) -> Self {
-        self.content = Some(content);
-        self
-    }
-
-    /// Adds a single content block to the post
-    pub fn add_block(mut self, block: impl Into<ContentBlock>) -> Self {
-        self.content.get_or_insert_with(Vec::new).push(block.into());
-        self
-    }
-
-    /// Sets the layout for the content blocks
-    pub fn layout(mut self, layout: Vec<LayoutBlock>) -> Self {
-        self.layout = Some(layout);
-        self
-    }
-
-    /// Sets the tags for the post
-    pub fn tags(mut self, tags: Vec<impl Into<String>>) -> Self {
-        self.tags = Some(tags.into_iter().map(|t| t.into()).collect());
-        self
-    }
-
-    /// Sets the post state
-    pub fn state(mut self, state: PostState) -> Self {
-        self.state = Some(state);
-        self
-    }
-
-    /// Sets a custom URL slug for the post
-    pub fn slug(mut self, slug: impl Into<String>) -> Self {
-        self.slug = Some(slug.into());
-        self
-    }
-
-    /// Sets the exact future date and time (ISO 8601) to publish the post
-    ///
-    /// Ignored unless the state is [`PostState::Queue`]. If you're editing a
-    /// scheduled post, resend its existing `publish_on` value here — leaving
-    /// it out drops the schedule.
-    pub fn publish_on(mut self, publish_on: impl Into<String>) -> Self {
-        self.publish_on = Some(publish_on.into());
-        self
-    }
-
-    /// Backdates the post to an exact date and time in the past (ISO 8601)
-    ///
-    /// This backdating does not affect when the post shows up in the Dashboard.
-    pub fn date(mut self, date: impl Into<String>) -> Self {
-        self.date = Some(date.into());
-        self
-    }
-
-    /// Adds media to upload with an explicit identifier
-    ///
-    /// The identifier must match the one used in your content blocks' MediaObject,
-    /// and each upload needs its own. `json` is reserved, and so are spaces,
-    /// non-ASCII characters and any of ``"#<>`?{}/%``.
-    /// For most cases, consider using `add_image()` or `add_video()` which
-    /// auto-generate identifiers.
-    pub fn media_source(mut self, identifier: impl Into<String>, source: MediaSource) -> Self {
-        self.media_sources.insert(identifier.into(), source);
-        self
-    }
-
-    /// Adds an image to the post with auto-generated identifier
-    ///
-    /// This is a convenience method that automatically creates an image content
-    /// block and associates it with the media source.
-    pub fn add_image(mut self, source: MediaSource) -> Self {
-        let identifier = self.media_sources.generate_identifier();
-        self.content
-            .get_or_insert_with(Vec::new)
-            .push(ImageBlock::new(upload_object(&identifier, &source)).into());
-        self.media_sources.insert(identifier, source);
-        self
-    }
-
-    /// Adds a video to the post with auto-generated identifier
-    ///
-    /// This is a convenience method that automatically creates a video content
-    /// block and associates it with the media source.
+    /// Adds a video to upload, and a block that plays it
     pub fn add_video(mut self, source: MediaSource) -> Self {
-        let identifier = self.media_sources.generate_identifier();
-        self.content
-            .get_or_insert_with(Vec::new)
-            .push(VideoBlock::native(upload_object(&identifier, &source)).into());
-        self.media_sources.insert(identifier, source);
-        self
-    }
-
-    /// Adds an audio file to the post with auto-generated identifier
-    ///
-    /// This is a convenience method that automatically creates an audio content
-    /// block and associates it with the media source.
-    pub fn add_audio(mut self, source: MediaSource) -> Self {
-        let identifier = self.media_sources.generate_identifier();
-        self.content
-            .get_or_insert_with(Vec::new)
-            .push(AudioBlock::native(upload_object(&identifier, &source)).into());
-        self.media_sources.insert(identifier, source);
+        self.body
+            .upload(source, |media| VideoBlock::native(media).into());
         self
     }
 
@@ -566,42 +408,17 @@ impl EditPostBuilder {
     /// Returns an error if:
     /// - Authentication is invalid
     /// - The post doesn't exist
+    /// - A tag contains a comma
     /// - An upload's identifier is invalid, duplicated, or not used by a block
     /// - Network request fails
     /// - API returns an error
     pub async fn send(self) -> CrabResult<EditPostResponse> {
-        let mut body = serde_json::json!({});
-
-        if let Some(content) = self.content {
-            body["content"] = serde_json::json!(content);
-        }
-        if let Some(layout) = self.layout {
-            body["layout"] = serde_json::json!(layout);
-        }
-        if let Some(tags) = self.tags {
-            body["tags"] = serde_json::json!(tags.join(","));
-        }
-        if let Some(state) = self.state {
-            body["state"] = serde_json::json!(state);
-        }
-        if let Some(slug) = self.slug {
-            body["slug"] = serde_json::json!(slug);
-        }
-        if let Some(publish_on) = self.publish_on {
-            body["publish_on"] = serde_json::json!(publish_on);
-        }
-        if let Some(date) = self.date {
-            body["date"] = serde_json::json!(date);
-        }
-
         let path = api_path(&["blog", self.blog.as_str(), "posts", self.id.as_str()])?;
-
-        // Use multipart if there are media sources, otherwise use regular JSON PUT
-        if self.media_sources.is_empty() {
-            self.client.put_json(&path, &body).await
+        let (json, uploads) = self.body.into_request()?;
+        if uploads.is_empty() {
+            self.client.put_json(&path, &json).await
         } else {
-            let parts = self.media_sources.into_parts(&body["content"])?;
-            self.client.put_multipart(&path, &body, parts).await
+            self.client.put_multipart(&path, &json, uploads).await
         }
     }
 }
@@ -618,7 +435,8 @@ pub struct EditPostResponse {
 /// Builder for reblogging a post
 ///
 /// Allows adding content and tags when reblogging. Supports both simple
-/// text comments and full NPF content blocks.
+/// text comments and full NPF content blocks. Tumblr doesn't allow uploading
+/// videos in reblogs.
 ///
 /// # Example
 ///
@@ -635,7 +453,7 @@ pub struct EditPostResponse {
 /// crab.blogs("my-blog")
 ///     .reblog("parent-blog-uuid", "123456", "reblogkey")
 ///     .comment("Great post!")
-///     .tags(vec!["reblog"])
+///     .tags(["reblog"])
 ///     .send()
 ///     .await?;
 ///
@@ -654,13 +472,7 @@ pub struct EditPostResponse {
 pub struct ReblogBuilder {
     client: Crabrave,
     blog: BlogIdentifier,
-    parent_tumblelog_uuid: String,
-    id: PostId,
-    reblog_key: String,
-    content: Option<Vec<ContentBlock>>,
-    layout: Option<Vec<LayoutBlock>>,
-    tags: Vec<String>,
-    state: Option<PostState>,
+    body: PostBody,
 }
 
 impl ReblogBuilder {
@@ -674,35 +486,15 @@ impl ReblogBuilder {
         Self {
             client,
             blog,
-            parent_tumblelog_uuid,
-            id,
-            reblog_key,
-            content: None,
-            layout: None,
-            tags: Vec::new(),
-            state: None,
+            body: PostBody {
+                reblog: Some(ReblogParent {
+                    parent_tumblelog_uuid,
+                    parent_post_id: id,
+                    reblog_key,
+                }),
+                ..PostBody::default()
+            },
         }
-    }
-
-    /// Sets the content blocks for the reblog comment (NPF format)
-    ///
-    /// Replaces any blocks already added, including those from
-    /// [`comment`](Self::comment). For simple text, use `comment()` instead.
-    pub fn content(mut self, content: Vec<ContentBlock>) -> Self {
-        self.content = Some(content);
-        self
-    }
-
-    /// Adds a single content block to the reblog
-    pub fn add_block(mut self, block: impl Into<ContentBlock>) -> Self {
-        self.content.get_or_insert_with(Vec::new).push(block.into());
-        self
-    }
-
-    /// Sets the layout for the content blocks
-    pub fn layout(mut self, layout: Vec<LayoutBlock>) -> Self {
-        self.layout = Some(layout);
-        self
     }
 
     /// Adds a simple text comment to the reblog
@@ -714,18 +506,6 @@ impl ReblogBuilder {
         self.add_block(ContentBlock::text(comment))
     }
 
-    /// Sets the tags for the reblog
-    pub fn tags(mut self, tags: Vec<impl Into<String>>) -> Self {
-        self.tags = tags.into_iter().map(|t| t.into()).collect();
-        self
-    }
-
-    /// Sets the post state
-    pub fn state(mut self, state: PostState) -> Self {
-        self.state = Some(state);
-        self
-    }
-
     /// Sends the request to reblog the post
     ///
     /// # Errors
@@ -734,31 +514,12 @@ impl ReblogBuilder {
     /// - Authentication is invalid
     /// - The original post doesn't exist
     /// - Invalid reblog key
+    /// - A tag contains a comma
+    /// - An upload's identifier is invalid, duplicated, or not used by a block
     /// - Network request fails
     /// - API returns an error
     pub async fn send(self) -> CrabResult<CreatePostResponse> {
-        let mut body = serde_json::json!({
-            "parent_tumblelog_uuid": self.parent_tumblelog_uuid,
-            "parent_post_id": self.id,
-            "reblog_key": self.reblog_key,
-        });
-
-        if let Some(content) = self.content {
-            body["content"] = serde_json::json!(content);
-        }
-
-        if let Some(layout) = self.layout {
-            body["layout"] = serde_json::json!(layout);
-        }
-        if !self.tags.is_empty() {
-            body["tags"] = serde_json::json!(self.tags.join(","));
-        }
-        if let Some(state) = self.state {
-            body["state"] = serde_json::json!(state);
-        }
-
-        let path = api_path(&["blog", self.blog.as_str(), "posts"])?;
-        self.client.post_json(&path, &body).await
+        self.body.create(&self.client, &self.blog).await
     }
 }
 
@@ -778,17 +539,17 @@ mod tests {
         let blog = BlogIdentifier::from("my-blog");
         let builder = EditPostBuilder::new(client, blog, "123456".into())
             .add_block(crate::npf::ContentBlock::text("Updated content"))
-            .tags(vec!["updated", "edited"])
+            .tags(["updated", "edited"])
             .state(PostState::Published);
 
         assert_eq!(builder.id, "123456");
-        assert!(builder.content.is_some());
-        assert_eq!(builder.content.as_ref().unwrap().len(), 1);
+        assert!(builder.body.content.is_some());
+        assert_eq!(builder.body.content.as_ref().unwrap().len(), 1);
         assert_eq!(
-            builder.tags,
+            builder.body.tags,
             Some(vec!["updated".to_string(), "edited".to_string()])
         );
-        assert_eq!(builder.state, Some(PostState::Published));
+        assert_eq!(builder.body.state, Some(PostState::Published));
     }
 
     #[test]
@@ -808,18 +569,19 @@ mod tests {
             "reblogkey".to_string(),
         )
         .comment("Great post!")
-        .tags(vec!["reblog", "interesting"])
+        .tags(["reblog", "interesting"])
         .state(PostState::Published);
 
-        assert_eq!(builder.parent_tumblelog_uuid, "parent-uuid");
-        assert_eq!(builder.id, "123456");
-        assert_eq!(builder.reblog_key, "reblogkey");
+        let parent = builder.body.reblog.as_ref().unwrap();
+        assert_eq!(parent.parent_tumblelog_uuid, "parent-uuid");
+        assert_eq!(parent.parent_post_id, "123456");
+        assert_eq!(parent.reblog_key, "reblogkey");
         assert!(matches!(
-            builder.content.as_deref(),
+            builder.body.content.as_deref(),
             Some([ContentBlock::Text(block)]) if block.text == "Great post!"
         ));
-        assert_eq!(builder.tags, vec!["reblog", "interesting"]);
-        assert_eq!(builder.state, Some(PostState::Published));
+        assert_eq!(builder.body.tags.unwrap(), ["reblog", "interesting"]);
+        assert_eq!(builder.body.state, Some(PostState::Published));
     }
 
     #[test]
@@ -839,12 +601,13 @@ mod tests {
             "reblogkey".to_string(),
         )
         .add_block(crate::npf::ContentBlock::text("My thoughts on this"))
-        .tags(vec!["reblog"]);
+        .tags(["reblog"]);
 
-        assert_eq!(builder.parent_tumblelog_uuid, "parent-uuid");
-        assert_eq!(builder.id, "123456");
-        assert!(builder.content.is_some());
-        assert_eq!(builder.content.as_ref().unwrap().len(), 1);
+        let parent = builder.body.reblog.as_ref().unwrap();
+        assert_eq!(parent.parent_tumblelog_uuid, "parent-uuid");
+        assert_eq!(parent.parent_post_id, "123456");
+        assert!(builder.body.content.is_some());
+        assert_eq!(builder.body.content.as_ref().unwrap().len(), 1);
     }
 
     #[test]
@@ -861,10 +624,10 @@ mod tests {
             .add_block(crate::npf::ContentBlock::image(
                 "https://example.com/img.jpg",
             ))
-            .tags(vec!["npf", "modern"]);
+            .tags(["npf", "modern"]);
 
-        assert_eq!(builder.content.len(), 2);
-        assert_eq!(builder.tags, vec!["npf", "modern"]);
+        assert_eq!(builder.body.content.as_ref().unwrap().len(), 2);
+        assert_eq!(builder.body.tags.unwrap(), ["npf", "modern"]);
     }
 
     #[test]
@@ -881,11 +644,10 @@ mod tests {
         let builder = CreatePostBuilder::new(client, blog)
             .add_block(ContentBlock::text("Check out this image!"))
             .add_image(media_source)
-            .tags(vec!["photo"]);
+            .tags(["photo"]);
 
-        assert_eq!(builder.content.len(), 2);
-        assert!(!builder.media_sources.is_empty());
-        assert!(builder.media_sources.contains("media_0"));
+        assert_eq!(builder.body.content.as_ref().unwrap().len(), 2);
+        assert!(builder.body.uploads.contains("media_0"));
     }
 
     #[test]
@@ -905,10 +667,9 @@ mod tests {
             .add_image(img1)
             .add_image(img2);
 
-        assert_eq!(builder.content.len(), 2);
-        assert!(!builder.media_sources.is_empty());
-        assert!(builder.media_sources.contains("media_0"));
-        assert!(builder.media_sources.contains("media_1"));
+        assert_eq!(builder.body.content.as_ref().unwrap().len(), 2);
+        assert!(builder.body.uploads.contains("media_0"));
+        assert!(builder.body.uploads.contains("media_1"));
     }
 
     #[test]
@@ -930,9 +691,8 @@ mod tests {
             ])
             .media_source("custom_id", media_source);
 
-        assert_eq!(builder.content.len(), 1);
-        assert!(!builder.media_sources.is_empty());
-        assert!(builder.media_sources.contains("custom_id"));
+        assert_eq!(builder.body.content.as_ref().unwrap().len(), 1);
+        assert!(builder.body.uploads.contains("custom_id"));
     }
 
     #[test]
@@ -948,9 +708,9 @@ mod tests {
         let media_source = MediaSource::from_bytes("updated.jpg", vec![1, 2, 3]);
         let builder = EditPostBuilder::new(client, blog, "123456".into()).add_image(media_source);
 
-        assert!(builder.content.is_some());
-        assert_eq!(builder.content.as_ref().unwrap().len(), 1);
-        assert!(!builder.media_sources.is_empty());
+        assert!(builder.body.content.is_some());
+        assert_eq!(builder.body.content.as_ref().unwrap().len(), 1);
+        assert!(builder.body.uploads.contains("media_0"));
     }
 
     #[test]
@@ -989,11 +749,10 @@ mod tests {
         let builder = CreatePostBuilder::new(client, blog)
             .add_block(ContentBlock::text("Check out this track!"))
             .add_audio(media_source)
-            .tags(vec!["music"]);
+            .tags(["music"]);
 
-        assert_eq!(builder.content.len(), 2);
-        assert!(!builder.media_sources.is_empty());
-        assert!(builder.media_sources.contains("media_0"));
+        assert_eq!(builder.body.content.as_ref().unwrap().len(), 2);
+        assert!(builder.body.uploads.contains("media_0"));
     }
 
     #[test]
@@ -1009,8 +768,8 @@ mod tests {
         let media_source = MediaSource::from_bytes("updated.mp3", vec![1, 2, 3]);
         let builder = EditPostBuilder::new(client, blog, "123456".into()).add_audio(media_source);
 
-        assert!(builder.content.is_some());
-        assert_eq!(builder.content.as_ref().unwrap().len(), 1);
-        assert!(!builder.media_sources.is_empty());
+        assert!(builder.body.content.is_some());
+        assert_eq!(builder.body.content.as_ref().unwrap().len(), 1);
+        assert!(builder.body.uploads.contains("media_0"));
     }
 }

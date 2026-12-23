@@ -1753,7 +1753,7 @@ impl EditCommunityBuilder {
     }
 
     /// Sets the tags that describe the community
-    pub fn tags(mut self, tags: Vec<impl Into<String>>) -> Self {
+    pub fn tags(mut self, tags: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.body.tags = Some(tags.into_iter().map(|t| t.into()).collect());
         self
     }
@@ -1765,7 +1765,7 @@ impl EditCommunityBuilder {
     }
 
     /// Sets the community guidelines, one string per guideline
-    pub fn guidelines(mut self, guidelines: Vec<impl Into<String>>) -> Self {
+    pub fn guidelines(mut self, guidelines: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.body.guidelines = Some(guidelines.into_iter().map(|g| g.into()).collect());
         self
     }

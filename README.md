@@ -88,7 +88,7 @@ async fn create_posts(crab: &Crabrave) -> Result<(), crabrave::CrabError> {
     crab.blogs("my-blog")
         .create_post()
         .add_block(ContentBlock::text("Hello from Rust!"))
-        .tags(vec!["rust", "crabrave"])
+        .tags(["rust", "crabrave"])
         .send()
         .await?;
 

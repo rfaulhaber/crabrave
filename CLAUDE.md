@@ -218,7 +218,7 @@ crab.blogs("my-blog").post("123456").get().await?
 crab.blogs("my-blog")
     .create_post()
     .add_block(ContentBlock::text("Hello World!"))
-    .tags(vec!["rust", "programming"])
+    .tags(["rust", "programming"])
     .send()
     .await?
 
@@ -257,6 +257,7 @@ crab.blogs("my-blog").post("123456").delete().await?
 crab.blogs("my-blog")
     .reblog("source-blog-uuid", "123456", "reblog_key")
     .comment("Great post!")
+    .add_image(MediaSource::from_path("/path/to/image.jpg")?)
     .send()
     .await?
 
@@ -378,7 +379,9 @@ All complex queries use type-safe builders:
 - `BlocksBuilder` - Blocked blogs
 - `CreatePostBuilder` - NPF post creation with media uploads
 - `EditPostBuilder` - NPF post editing with media uploads
-- `ReblogBuilder` - Reblog with comments/content
+- `ReblogBuilder` - Reblog with comments, content and media uploads (Tumblr allows no videos)
+
+The three post builders share `PostBody` and get their common setters from `post_setters!`, so add a new post option there. A list that Tumblr takes as comma-separated text goes through `comma_list`, which rejects values that contain a comma.
 
 ### API Endpoints
 
