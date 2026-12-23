@@ -11,7 +11,6 @@ use oauth2::{
     AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, EndpointNotSet, EndpointSet,
     HttpRequest, HttpResponse, RedirectUrl, RequestTokenError, Scope, TokenResponse, TokenUrl,
 };
-use std::collections::HashMap;
 use std::time::Duration;
 
 /// `BasicClient` after this module configures auth + token URLs (typestate alias).
@@ -150,8 +149,8 @@ impl OAuth2Config {
     ///
     /// # Returns
     ///
-    /// A tuple of (authorization_url, csrf_token). Store the CSRF token
-    /// and verify it matches when the user is redirected back.
+    /// A tuple of (authorization_url, csrf_token). Store the CSRF token for
+    /// this user and pass it to [`callback_code`] when they are redirected back.
     ///
     /// # Example
     ///
@@ -162,7 +161,8 @@ impl OAuth2Config {
     /// let (auth_url, csrf_token) = config.authorize_url();
     ///
     /// println!("Visit this URL to authorize: {}", auth_url);
-    /// println!("CSRF token (verify this later): {}", csrf_token);
+    /// // Store `csrf_token` for when the user comes back.
+    /// # let _ = csrf_token;
     /// # Ok::<(), crabrave::CrabError>(())
     /// ```
     pub fn authorize_url(&self) -> (String, String) {
@@ -188,7 +188,9 @@ impl OAuth2Config {
     /// Exchanges an authorization code for an access token
     ///
     /// After the user authorizes your app, Tumblr redirects to your redirect_uri
-    /// with a `code` parameter. Use this method to exchange that code for tokens.
+    /// with a `code` parameter. Get it with [`callback_code`], which also checks
+    /// that the login was started by your app, and use this method to exchange it
+    /// for tokens.
     ///
     /// # Arguments
     ///
@@ -201,13 +203,10 @@ impl OAuth2Config {
     /// # Example
     ///
     /// ```no_run
-    /// use crabrave::oauth::{OAuth2Config, OAuthScope};
+    /// use crabrave::oauth::{OAuth2Config, callback_code};
     ///
-    /// # async fn example() -> Result<(), Box<dyn std::error::Error>> {
-    /// let config = OAuth2Config::new("key", "secret", "http://localhost/callback", vec![OAuthScope::Basic])?;
-    ///
-    /// // After user authorizes and you receive the code in the callback:
-    /// let code = "authorization_code_from_callback";
+    /// # async fn example(config: OAuth2Config, callback_url: &str, csrf_token: &str) -> Result<(), crabrave::CrabError> {
+    /// let code = callback_code(callback_url, csrf_token)?;
     /// let token = config.exchange_code(code).await?;
     ///
     /// println!("Access token: {}", token.access_token);
@@ -356,44 +355,57 @@ impl OAuth2Token {
     }
 }
 
-/// Helper function to parse OAuth2 callback parameters
+/// Gets the authorization code from the URL that Tumblr redirected the user to
 ///
-/// Use this to extract the authorization code and state from the callback URL.
+/// Pass the code to [`OAuth2Config::exchange_code`].
 ///
 /// # Arguments
 ///
-/// * `callback_url` - The full callback URL with query parameters
-///
-/// # Returns
-///
-/// A HashMap of query parameters (code, state, etc.)
+/// * `callback_url` - The URL that was requested, with its query. The path and
+///   query alone are enough, such as `/callback?code=...&state=...`.
+/// * `expected_state` - The CSRF token from [`OAuth2Config::authorize_url`],
+///   as stored for this user
 ///
 /// # Example
 ///
 /// ```
-/// use crabrave::oauth::parse_callback;
+/// use crabrave::oauth::callback_code;
 ///
-/// let callback = "http://localhost/callback?code=abc123&state=xyz789";
-/// let params = parse_callback(callback).unwrap();
-///
-/// assert_eq!(params.get("code"), Some(&"abc123".to_string()));
-/// assert_eq!(params.get("state"), Some(&"xyz789".to_string()));
+/// let code = callback_code("http://localhost/callback?code=abc123&state=xyz789", "xyz789")?;
+/// assert_eq!(code, "abc123");
+/// # Ok::<(), crabrave::CrabError>(())
 /// ```
-pub fn parse_callback(callback_url: &str) -> CrabResult<HashMap<String, String>> {
-    let url = url::Url::parse(callback_url)?;
+///
+/// # Errors
+///
+/// - [`CrabError::OAuth`] if Tumblr reports an error, for example because the
+///   user declined
+/// - [`CrabError::OAuthStateMismatch`] if the state isn't the expected one
+/// - [`CrabError::InvalidParameter`] or [`CrabError::Url`] if the URL isn't a
+///   login callback
+pub fn callback_code(callback_url: &str, expected_state: &str) -> CrabResult<String> {
+    // Web servers usually pass on only the path and query.
+    let url = url::Url::parse("http://localhost")?.join(callback_url)?;
+    let param = |name: &str| {
+        url.query_pairs()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.into_owned())
+    };
 
-    let params: HashMap<String, String> = url
-        .query_pairs()
-        .map(|(k, v)| (k.to_string(), v.to_string()))
-        .collect();
-
-    if params.is_empty() {
-        return Err(CrabError::InvalidParameter(
-            "the callback URL has no query parameters".to_string(),
-        ));
+    if let Some(error) = param("error") {
+        return Err(CrabError::OAuth {
+            error,
+            description: param("error_description"),
+        });
     }
-
-    Ok(params)
+    let code = param("code").ok_or_else(|| {
+        CrabError::InvalidParameter("the callback URL has no authorization code".to_string())
+    })?;
+    // An empty expected state would match a callback that anyone could make.
+    if expected_state.is_empty() || param("state").as_deref() != Some(expected_state) {
+        return Err(CrabError::OAuthStateMismatch);
+    }
+    Ok(code)
 }
 
 #[cfg(test)]
@@ -609,27 +621,6 @@ mod tests {
         assert!(auth_url.contains("client_id=key"));
         assert!(auth_url.contains("redirect_uri="));
         assert!(!csrf_token.is_empty());
-    }
-
-    #[test]
-    fn test_parse_callback() {
-        let callback = "http://localhost/callback?code=abc123&state=xyz789";
-        let params = parse_callback(callback).unwrap();
-
-        assert_eq!(params.get("code"), Some(&"abc123".to_string()));
-        assert_eq!(params.get("state"), Some(&"xyz789".to_string()));
-    }
-
-    #[test]
-    fn test_parse_callback_invalid() {
-        let result = parse_callback("not a url");
-        assert!(matches!(result, Err(CrabError::Url(_))));
-    }
-
-    #[test]
-    fn test_parse_callback_no_params() {
-        let result = parse_callback("http://localhost/callback");
-        assert!(result.is_err());
     }
 
     #[test]

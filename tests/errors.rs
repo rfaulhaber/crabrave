@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use crabrave::oauth::{OAuth2Config, OAuthScope, parse_callback};
+use crabrave::oauth::{OAuth2Config, OAuthScope};
 use crabrave::{CrabError, Crabrave};
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers::any};
 
@@ -44,15 +44,10 @@ async fn an_error_without_a_response_has_no_status() {
 }
 
 #[test]
-fn bad_oauth_input_is_an_invalid_parameter() {
+fn a_bad_redirect_uri_is_an_invalid_parameter() {
     let config = OAuth2Config::new("key", "secret", "not a url", vec![OAuthScope::Basic]);
     let Err(CrabError::InvalidParameter(message)) = config else {
         panic!("expected an invalid parameter");
     };
     assert!(message.contains("redirect URI"), "{message}");
-
-    assert!(matches!(
-        parse_callback("http://localhost/callback"),
-        Err(CrabError::InvalidParameter(_))
-    ));
 }
